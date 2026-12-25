@@ -22,7 +22,7 @@ const (
 	loginAlreadyExists   byte = 0x07
 	loginWrongPass       byte = 0x08 // REASON_ACCESS_FAILED — 一般登入失敗
 	loginAccountInUse    byte = 0x16
-	loginAutoNoAccount   byte = 155  // EVENT_ERROR_USER — BeanFun 自動登入帳號不存在
+	loginNoAccount       byte = 155  // EVENT_ERROR_USER — 帳號不存在（非密碼錯誤）
 	loginAutoWrongPass   byte = 149  // EVENT_ERROR_PASS — BeanFun 自動登入密碼錯誤
 )
 
@@ -57,11 +57,11 @@ func handleLogin(sess *net.Session, r *packet.Reader, deps *Deps, auto bool) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 
-	// 根據來源選擇錯誤碼（Java: auto=true → 155/149, auto=false → 8）
-	noAccountCode := loginWrongPass
+	// 根據來源選擇錯誤碼（Java: auto=true → 155/149, auto=false → 155/8）
+	// 帳號不存在一律回 155，避免與「密碼錯誤 8」混淆（bridge 註冊／登入才能準確區分）。
+	noAccountCode := loginNoAccount
 	wrongPassCode := loginWrongPass
 	if auto {
-		noAccountCode = loginAutoNoAccount
 		wrongPassCode = loginAutoWrongPass
 	}
 
