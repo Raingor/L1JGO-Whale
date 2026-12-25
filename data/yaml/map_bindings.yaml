@@ -1,0 +1,42 @@
+# 版本化地圖綁定：來源（皮皮）地圖 ↔ Whale 內部地圖格網
+#
+# 規則：
+#   - 座標權威是 data/yaml/map_list.yaml 的 start_x/end_x/start_y/end_y 與 map/{id}.txt 通行位元；
+#     綁定的 bounds 必須與 map_list.yaml 完全一致（internal/data/mapbinding.go Validate）。
+#     要改尺寸就改 map_list + tile 檔，再新增一版綁定，rollback_ref 指回上一版；
+#     不得用舊圖尺寸/座標反過來限制新圖。
+#   - grid 只有單一 tile_px（等比），結構上不允許 x/y 不同比例（禁止拉伸圖片）。
+#   - pipi_map_id 空字串 = CHECK（A 尚未提供可信來源），禁止猜填。
+#   - 未知欄位會被 strict decode 拒絕（KnownFields），避免拼錯欄位悄悄生效。
+mapping_version: 1
+bindings:
+  # 現況基準：Whale 內部地圖 2005（map_list.yaml 名稱「隱藏之谷」），前端以 Classic 場景圖
+  # assets/area/1920x1080/新兵修練場.jpg 呈現。這筆只是把「已經在跑的換算」寫成資料，
+  # 不是皮皮來源；皮皮來源到位後新增一版綁定（source_kind: pipi_map_image）。
+  - binding_id: b-2005-classic-art-0001
+    binding_version: 1
+    status: candidate
+    source_kind: classic_scene_art
+    pipi_map_id: ''
+    internal_map_id: 2005
+    grid:
+      tile_px: 24
+      pixel_origin_x: 0
+      pixel_origin_y: 0
+      origin_world_x: 32662 # 32689 - 648/24
+      origin_world_y: 32813 # 32842 - 696/24
+    bounds:
+      x0: 32512
+      x1: 32895
+      y0: 32704
+      y1: 33087
+    bounds_verified: true
+    walk_mask_source: whale_tiles
+    spawn:
+      x: 32689
+      y: 32842
+      heading: 0
+    portals: [] # portal_list.yaml 中 src_map_id/dst_map_id = 2005 的傳送門為 0 筆（已核對）
+    persistence_impact: characters(x,y,map_id) 預設值 32689/32842/2005 仍在此 bounds 內，無需轉換；bookmarks/map_times 以 map_id 為鍵，2005 不變
+    rollback_ref: whale_native_tiles
+    evidence: data/yaml/map_list.yaml:8497-8515; idle-lineage-class-3/js/38-whale-bridge-mode.js:882-900,1487-1493; internal/persist/migrations/001_phase1.sql:42-44; data/yaml/portal_list.yaml (0 筆 2005); map/2005.txt sha256 c4095f81555c07dc6bfce6f5e35d53ca1322c5fcb5061a199217d43c3d4ec1d6

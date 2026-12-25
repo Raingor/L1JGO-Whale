@@ -196,6 +196,20 @@ func run() error {
 	}
 	printStat("地圖資料", mapDataTable.Count())
 
+	// 版本化地圖綁定（來源皮皮 ↔ Whale 內部地圖）：只做對 Whale 自己地圖資料的交叉驗証，
+	// 問題不阻止啟動，逐條記 log；缺檔（尚未建立綁定）視為空表。
+	mapBindingTable, err := data.LoadMapBindings("data/yaml/map_bindings.yaml")
+	if err != nil {
+		return fmt.Errorf("load map bindings: %w", err)
+	}
+	printStat("地圖綁定", mapBindingTable.Count())
+	for _, p := range mapBindingTable.Validate(mapDataTable) {
+		log.Warn("地圖綁定待處理",
+			zap.String("binding", p.BindingID),
+			zap.String("code", p.Code),
+			zap.String("detail", p.Detail))
+	}
+
 	sprTable, err := data.LoadSprTable("data/yaml/spr_action.yaml")
 	if err != nil {
 		return fmt.Errorf("load spr table: %w", err)
