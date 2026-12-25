@@ -130,18 +130,18 @@ func HandleMove(sess *net.Session, r *packet.Reader, deps *Deps) {
 		}
 	}
 
-	// 地形通行性檢查 + Java fallback（第 160-174 行）：
-	// 1. isPassable 失敗 → 2. CheckUtil.checkPassable 檢查目的地有無實體
-	// 地形不通 + 無實體 → 放行（信任客戶端，tile 資料可能與客戶端不完全吻合）
-	// 地形不通 + 有實體佔位 → 拒絕
-	if deps.MapData != nil && !deps.MapData.IsPassableIgnoreOccupant(player.MapID, curX, curY, int(heading)) {
-		if ws.IsOccupied(destX, destY, player.MapID, player.CharID) {
+	// 地形通行性檢查（P2-01）：
+	// 不再採用 Java「地形不通 + 目的地無實體 → 信任客戶端放行」fallback。
+	// 目的地越界（map_list StartX~EndX / StartY~EndY 之外）或原始地形不可通行，一律權威拒絕。
+	// 僅在該 map 無 tile 資料時跳過檢查（沿用原本無地圖資料的行為）。
+	if deps.MapData != nil && deps.MapData.GetInfo(player.MapID) != nil {
+		if !deps.MapData.IsInMap(player.MapID, destX, destY) ||
+			!deps.MapData.IsPassableIgnoreOccupant(player.MapID, curX, curY, int(heading)) {
 			// 恢復舊座標 0x80（因為上面已經清除了，拒絕時要恢復）
 			deps.MapData.SetImpassable(player.MapID, curX, curY, true)
 			rejectMove(sess, player, ws, deps)
 			return
 		}
-		// 地形不通但目的地無實體 → 信任客戶端，放行
 	}
 
 	// Update position to DESTINATION
