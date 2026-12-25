@@ -451,11 +451,11 @@ func TestUpToVersionRollbackDropsFallbackBindings(t *testing.T) {
 		t.Fatalf("LoadMapBindings(出貨檔) error = %v", err)
 	}
 	full := table.Count()
-	if full < 37 {
-		t.Fatalf("出貨綁定應含 2005 基準 + 3 筆 v2 fallback + 3 筆 v3 皮皮原生地形 + 17 筆 v4 batch1 + 13 筆 v5 batch2，實際 %d 筆", full)
+	if full < 76 {
+		t.Fatalf("出貨綁定應含 2005 基準 + 3 筆 v2 fallback + 3 筆 v3 皮皮原生地形 + 17 筆 v4 batch1 + 13 筆 v5 batch2 + 39 筆 v6 batch3，實際 %d 筆", full)
 	}
-	if table.ActiveCount() != 34 {
-		t.Fatalf("實際生效的綁定應為 34 筆（2005 + 53/63/72 最高版 + 17 張 batch1 + 13 張 batch2），得到 %d", table.ActiveCount())
+	if table.ActiveCount() != 73 {
+		t.Fatalf("實際生效的綁定應為 73 筆（2005 + 53/63/72 最高版 + 17 張 batch1 + 13 張 batch2 + 39 張 batch3），得到 %d", table.ActiveCount())
 	}
 	rolled := table.UpToVersion(1)
 	if rolled.ByInternalMap(2005) == nil {
@@ -521,8 +521,24 @@ func TestUpToVersionRollbackDropsFallbackBindings(t *testing.T) {
 			t.Fatalf("UpToVersion(4) 後 batch2 map %d 仍被綁定（binding_version=%d），應只剩 20 圖", id, b.BindingVersion)
 		}
 	}
-	if got := table.UpToVersion(5); got.Count() != full || got.ActiveCount() != table.ActiveCount() {
-		t.Fatalf("UpToVersion(5) 應等於完整表（%d/%d），得到 %d/%d",
+	// v5 切片：回到 batch2 上線前的狀態（37 筆 / 34 筆生效），batch3 39 張全部沒有綁定。
+	if got := table.UpToVersion(5); got.Count() != 37 || got.ActiveCount() != 34 {
+		t.Fatalf("UpToVersion(5) 應剩 37 筆綁定 / 34 筆生效（2005 + 3 張 v3 試點 + 17 張 batch1 + 13 張 batch2，不含 39 筆 v6），得到 %d/%d",
+			got.Count(), got.ActiveCount())
+	}
+	v5 := table.UpToVersion(5)
+	for _, id := range []int16{3, 21, 59, 530} {
+		if b := v5.ByInternalMap(id); b == nil || b.BindingVersion != 5 {
+			t.Fatalf("UpToVersion(5) 的 batch2 map %d 應為 v5 綁定，實際 %+v", id, b)
+		}
+	}
+	for _, id := range []int16{28, 1, 30, 51, 308, 307, 441} {
+		if b := v5.ByInternalMap(id); b != nil {
+			t.Fatalf("UpToVersion(5) 後 batch3 map %d 仍被綁定（binding_version=%d），應只剩 34 圖", id, b.BindingVersion)
+		}
+	}
+	if got := table.UpToVersion(6); got.Count() != full || got.ActiveCount() != table.ActiveCount() {
+		t.Fatalf("UpToVersion(6) 應等於完整表（%d/%d），得到 %d/%d",
 			full, table.ActiveCount(), got.Count(), got.ActiveCount())
 	}
 }
@@ -561,8 +577,8 @@ func TestShippedFallbackBindingsCoverPilotMaps(t *testing.T) {
 	if err != nil {
 		t.Fatalf("LoadMapBindings(出貨檔) error = %v", err)
 	}
-	if full.MappingVersion != 5 {
-		t.Fatalf("mapping_version = %d，應為 5（v5 = 加上 batch2 13 張）", full.MappingVersion)
+	if full.MappingVersion != 6 {
+		t.Fatalf("mapping_version = %d，應為 6（v6 = 加上 batch3 39 張）", full.MappingVersion)
 	}
 	table := full.UpToVersion(2)
 	maps, err := LoadMapData(filepath.Join(yamlDir, "map_list.yaml"), filepath.Join("..", "..", "map"))
@@ -1054,6 +1070,193 @@ func TestShippedPipiTerrainBindingsCoverBatch2Maps(t *testing.T) {
 	for _, p := range table.Validate(maps) {
 		if p.Code == "spawn_not_passable" || p.Code == "spawn_outside_terrain" {
 			t.Fatalf("batch2 綁定的 spawn 驗証失敗：%s", p.String())
+		}
+	}
+}
+
+// TestShippedPipiTerrainBindingsCoverBatch3Maps：batch3 39 張 MATCH 圖（mapping_version 6）出貨綁定
+// 逐圖核對。數值來源：work/B/runs/batch3/batch3-facts.json（前置檢查 + runtime spawn 決定）、
+// work/A/round2/batch3{a..e}/BATCH3?-MAPS.csv（edges_status）與 PIPI-ZONES.csv（皮皮 manifest zone）。
+// 39 圖在皮皮 manifest zones 都有 zone → zone/zone_spawn 一律皮皮原值（0 圖 fallback）。
+// map 450（拉斯塔巴德正門）GRID_DIFF → 不得有任何綁定。
+func TestShippedPipiTerrainBindingsCoverBatch3Maps(t *testing.T) {
+	yamlDir := filepath.Join("..", "..", "data", "yaml")
+	table, err := LoadMapBindings(filepath.Join(yamlDir, "map_bindings.yaml"))
+	if err != nil {
+		t.Fatalf("LoadMapBindings(出貨檔) error = %v", err)
+	}
+	maps, err := LoadMapData(filepath.Join(yamlDir, "map_list.yaml"), filepath.Join("..", "..", "map"))
+	if err != nil {
+		t.Fatalf("LoadMapData(真實地圖) error = %v", err)
+	}
+	type want struct {
+		zone               string
+		zoneSpawnX         int32
+		zoneSpawnY         int32
+		runtimeX           int32
+		runtimeY           int32
+		tilesets           int
+		edges              string
+		runtimeIsZoneSpawn bool
+		gridW              int
+		gridH              int
+		blocks             int
+		minCoverPct        float64
+	}
+	cases := map[int16]want{
+		28:  {"沙漠地監4樓", 32794, 32800, 32794, 32800, 19, PipiEdgesIdenticalExceptCheck, true, 256, 192, 9, 75},
+		10:  {"古魯丁地監4樓", 32764, 32774, 32764, 32774, 12, PipiEdgesIdentical, true, 192, 256, 10, 83.3},
+		19:  {"眠龍洞穴1樓", 32767, 32767, 32767, 32767, 17, PipiEdgesIdentical, true, 192, 256, 9, 75},
+		74:  {"水晶洞穴3樓", 32799, 32863, 32806, 32863, 57, PipiEdgesIdenticalExceptCheck, false, 192, 192, 9, 100},
+		102: {"傲慢之塔2樓", 32799, 32799, 32798, 32799, 37, PipiEdgesIdentical, false, 192, 192, 9, 100},
+		103: {"傲慢之塔3樓", 32799, 32799, 32798, 32799, 46, PipiEdgesIdenticalExceptCheck, false, 192, 192, 9, 100},
+		104: {"傲慢之塔4樓", 32671, 32863, 32670, 32863, 63, PipiEdgesIdenticalExceptCheck, false, 192, 192, 9, 100},
+		105: {"傲慢之塔5樓", 32671, 32863, 32671, 32863, 93, PipiEdgesIdenticalExceptCheck, true, 192, 192, 9, 100},
+		1:   {"說話之島地監1樓", 32703, 32831, 32702, 32831, 66, PipiEdgesIdentical, false, 256, 256, 12, 75},
+		7:   {"古魯丁地監1樓", 32810, 32728, 32810, 32728, 14, PipiEdgesIdentical, true, 256, 256, 12, 75},
+		8:   {"古魯丁地監2樓", 32767, 32767, 32767, 32767, 13, PipiEdgesIdentical, true, 256, 256, 12, 75},
+		9:   {"古魯丁地監3樓", 32797, 32751, 32797, 32751, 12, PipiEdgesIdentical, true, 256, 256, 12, 75},
+		11:  {"古魯丁地監5樓", 32726, 32727, 32726, 32727, 12, PipiEdgesIdentical, true, 256, 256, 12, 75},
+		12:  {"古魯丁地監6樓", 32767, 32767, 32767, 32767, 13, PipiEdgesIdentical, true, 256, 256, 12, 75},
+		13:  {"古魯丁地監7樓", 32767, 32767, 32767, 32767, 14, PipiEdgesIdenticalExceptCheck, true, 256, 256, 12, 75},
+		2:   {"說話之島地監2樓", 32735, 32831, 32735, 32832, 49, PipiEdgesIdentical, false, 320, 256, 16, 80},
+		54:  {"奇岩地監2樓", 32809, 32793, 32809, 32793, 39, PipiEdgesIdenticalExceptCheck, true, 256, 256, 11, 68.7},
+		55:  {"奇岩地監3樓", 32731, 32728, 32731, 32728, 36, PipiEdgesIdentical, true, 192, 256, 10, 83.3},
+		30:  {"龍之谷地監1樓", 32767, 32767, 32768, 32767, 21, PipiEdgesIdenticalExceptCheck, false, 256, 256, 12, 75},
+		31:  {"龍之谷地監2樓", 32767, 32767, 32767, 32766, 21, PipiEdgesIdenticalExceptCheck, false, 256, 256, 12, 75},
+		32:  {"龍之谷地監3樓", 32703, 32831, 32703, 32831, 24, PipiEdgesIdenticalExceptCheck, true, 256, 256, 12, 75},
+		33:  {"龍之谷地監4樓", 32703, 32831, 32702, 32832, 28, PipiEdgesIdenticalExceptCheck, false, 256, 256, 12, 75},
+		35:  {"龍之谷地監5樓", 32703, 32831, 32703, 32833, 23, PipiEdgesIdenticalExceptCheck, false, 256, 256, 12, 75},
+		36:  {"龍之谷地監6樓", 32703, 32831, 32703, 32831, 24, PipiEdgesIdenticalExceptCheck, true, 256, 256, 12, 75},
+		56:  {"奇岩地監4樓", 32767, 32767, 32766, 32767, 48, PipiEdgesIdentical, false, 256, 256, 12, 75},
+		73:  {"水晶洞穴2樓", 32799, 32799, 32799, 32784, 74, PipiEdgesIdenticalExceptCheck, false, 256, 256, 12, 75},
+		51:  {"螞蟻洞窟9樓", 32735, 32799, 32735, 32799, 40, PipiEdgesIdenticalExceptCheck, true, 192, 192, 9, 100},
+		101: {"傲慢之塔1樓", 32795, 32798, 32795, 32798, 55, PipiEdgesIdenticalExceptCheck, true, 192, 192, 9, 100},
+		442: {"海賊島地監2樓", 32804, 32801, 32804, 32801, 56, PipiEdgesIdentical, true, 192, 192, 9, 100},
+		106: {"傲慢之塔6樓", 32593, 32831, 32593, 32831, 96, PipiEdgesIdenticalExceptCheck, true, 1280, 192, 11, 18.3},
+		37:  {"龍之谷地監7樓", 32667, 32868, 32667, 32868, 56, PipiEdgesIdenticalExceptCheck, true, 256, 256, 12, 75},
+		307: {"拉斯塔巴德地下洞穴1樓", 32761, 32825, 32761, 32825, 75, PipiEdgesIdenticalExceptCheck, true, 256, 192, 12, 100},
+		107: {"傲慢之塔7樓", 32671, 32863, 32670, 32863, 58, PipiEdgesIdenticalExceptCheck, false, 192, 192, 9, 100},
+		108: {"傲慢之塔8樓", 32671, 32863, 32670, 32863, 88, PipiEdgesIdenticalExceptCheck, false, 192, 192, 9, 100},
+		109: {"傲慢之塔9樓", 32671, 32863, 32670, 32863, 54, PipiEdgesIdenticalExceptCheck, false, 192, 192, 9, 100},
+		110: {"傲慢之塔10樓", 32754, 32739, 32754, 32739, 43, PipiEdgesIdenticalExceptCheck, true, 192, 192, 9, 100},
+		441: {"海賊島地監1樓", 32737, 32808, 32737, 32808, 51, PipiEdgesIdentical, true, 256, 256, 12, 75},
+		443: {"海賊島地監3樓", 32808, 32800, 32808, 32800, 67, PipiEdgesIdentical, true, 256, 320, 14, 70},
+		308: {"拉斯塔巴德地下洞穴2樓", 32750, 32827, 32750, 32827, 94, PipiEdgesIdenticalExceptCheck, true, 320, 192, 15, 100},
+	}
+	// A 的 BATCH3?-MAPS.csv 標 identical 的 15 張（B 獨立重比 runs/batch3/pipi-edges-check-39.json 相同）；
+	// 其餘 24 張走位位元或高位元有差 → identical_except_check（CHECK 未解讀，walk_mask_source 仍 whale_tiles）。
+	identicalOK := map[int16]bool{10: true, 19: true, 102: true, 1: true, 7: true, 8: true, 9: true,
+		11: true, 12: true, 2: true, 55: true, 56: true, 442: true, 441: true, 443: true}
+	if len(cases) != 39 {
+		t.Fatalf("batch3 應為 39 張，cases 有 %d 張", len(cases))
+	}
+	for mapID, w := range cases {
+		b := table.ByInternalMap(mapID)
+		if b == nil {
+			t.Fatalf("出貨綁定缺少 batch3 map %d", mapID)
+		}
+		if b.BindingVersion != 6 {
+			t.Fatalf("map %d 生效綁定應為 binding_version 6，得到 %d", mapID, b.BindingVersion)
+		}
+		if b.BindingID != "b-"+strconv.Itoa(int(mapID))+"-pipi-terrain-0006" {
+			t.Fatalf("map %d 的 binding_id = %q", mapID, b.BindingID)
+		}
+		if b.Status != BindingStatusPilotImportCandidate || b.SourceKind != BindingSourcePipiNativeTerrain {
+			t.Fatalf("map %d 的 status/source_kind = %s/%s", mapID, b.Status, b.SourceKind)
+		}
+		if b.PipiMapID != strconv.Itoa(int(mapID)) {
+			t.Fatalf("map %d 的 pipi_map_id = %q", mapID, b.PipiMapID)
+		}
+		if b.SourceImage != nil {
+			t.Fatalf("map %d 的皮皮原生地形綁定不得帶 source_image（那是 v2 fallback 的圖）", mapID)
+		}
+		if b.CameraClamp != BindingCameraMapBounds || b.WalkMaskSource != WalkMaskWhaleTiles {
+			t.Fatalf("map %d 的 camera_clamp/walk_mask_source = %q/%q（碰撞權威必須還是 Whale）",
+				mapID, b.CameraClamp, b.WalkMaskSource)
+		}
+		if b.PortalsSource != PortalsSourceWhaleFallback || b.NpcPosSource != NpcPosSourceWhaleSpawnList {
+			t.Fatalf("map %d 的 portals_source/npc_pos_source = %q/%q", mapID, b.PortalsSource, b.NpcPosSource)
+		}
+		// 這 39 圖過去沒有 v1–v5 綁定 → 回退點就是「不改任何東西」的現況。
+		if b.RollbackRef != RollbackWhaleNativeTiles {
+			t.Fatalf("map %d 的 rollback_ref = %q，應為 %s", mapID, b.RollbackRef, RollbackWhaleNativeTiles)
+		}
+		terr := b.PipiTerrain
+		if terr == nil {
+			t.Fatalf("map %d 缺 pipi_terrain", mapID)
+		}
+		if terr.Projection != PipiTerrainProjectionIsometric || terr.TileSize != 24 ||
+			terr.CellW != 48 || terr.CellH != 24 || terr.BlockCells != 64 {
+			t.Fatalf("map %d 的投影常數不符：%+v", mapID, terr)
+		}
+		if terr.AssetBase != "research/pipi-native-terrain-v341/" || terr.Revision != "3.4.341" {
+			t.Fatalf("map %d 的 asset_base/revision = %q/%q", mapID, terr.AssetBase, terr.Revision)
+		}
+		if terr.License != PipiTerrainLicenseResearchOnly {
+			t.Fatalf("map %d 的授權標註 = %q", mapID, terr.License)
+		}
+		if terr.Zone != w.zone {
+			t.Fatalf("map %d 的 zone = %q，應為 %q", mapID, terr.Zone, w.zone)
+		}
+		if terr.ZoneSpawn.X != w.zoneSpawnX || terr.ZoneSpawn.Y != w.zoneSpawnY {
+			t.Fatalf("map %d 的 zone_spawn = %d,%d，應為 %d,%d",
+				mapID, terr.ZoneSpawn.X, terr.ZoneSpawn.Y, w.zoneSpawnX, w.zoneSpawnY)
+		}
+		if b.Spawn.X != w.runtimeX || b.Spawn.Y != w.runtimeY {
+			t.Fatalf("map %d 的 runtime spawn = %d,%d，應為 %d,%d", mapID, b.Spawn.X, b.Spawn.Y, w.runtimeX, w.runtimeY)
+		}
+		if w.runtimeIsZoneSpawn && (b.Spawn.X != terr.ZoneSpawn.X || b.Spawn.Y != terr.ZoneSpawn.Y) {
+			t.Fatalf("map %d 的 zone_spawn 兩邊都可通行，runtime spawn 應等於 zone_spawn", mapID)
+		}
+		if !w.runtimeIsZoneSpawn && (b.Spawn.X == terr.ZoneSpawn.X && b.Spawn.Y == terr.ZoneSpawn.Y) {
+			t.Fatalf("map %d 的 zone_spawn 不是 dual-passable，runtime spawn 不應等於 zone_spawn", mapID)
+		}
+		if len(terr.GridCells) != 2 || terr.GridCells[0] != w.gridW || terr.GridCells[1] != w.gridH {
+			t.Fatalf("map %d 的 grid_cells = %v，應為 [%d %d]", mapID, terr.GridCells, w.gridW, w.gridH)
+		}
+		if b.Bounds.X1-b.Bounds.X0+1 != int32(w.gridW) || b.Bounds.Y1-b.Bounds.Y0+1 != int32(w.gridH) {
+			t.Fatalf("map %d 的 bounds = %+v，應為 %dx%d", mapID, b.Bounds, w.gridW, w.gridH)
+		}
+		if len(terr.Blocks) != w.blocks {
+			t.Fatalf("map %d 的 block 數 = %d，應為 %d", mapID, len(terr.Blocks), w.blocks)
+		}
+		if pct := b.TerrainCoveragePercent(); pct < w.minCoverPct {
+			t.Fatalf("map %d 的 block 覆蓋率 = %.2f%%，低於預期 %.1f%%", mapID, pct, w.minCoverPct)
+		}
+		if terr.TilesetCount != w.tilesets {
+			t.Fatalf("map %d 的 tileset_count = %d，應為 %d", mapID, terr.TilesetCount, w.tilesets)
+		}
+		if terr.EdgesCheck != w.edges {
+			t.Fatalf("map %d 的 edges_check = %q，應為 %q（BATCH3?-MAPS.csv；有差就不得寫 identical）",
+				mapID, terr.EdgesCheck, w.edges)
+		}
+		if terr.EdgesCheck == PipiEdgesIdentical && !identicalOK[mapID] {
+			t.Fatalf("map %d 的走位位元與 Whale 有差（pipi-edges-check-39.json），不得標 identical", mapID)
+		}
+		if !maps.IsPassablePoint(mapID, b.Spawn.X, b.Spawn.Y) {
+			t.Fatalf("map %d 的 runtime spawn %d,%d 在 Whale 格網不可通行", mapID, b.Spawn.X, b.Spawn.Y)
+		}
+		if !b.HasTerrainBlock(b.Spawn.X, b.Spawn.Y) {
+			t.Fatalf("map %d 的 runtime spawn %d,%d 不在任何 pipi block 内", mapID, b.Spawn.X, b.Spawn.Y)
+		}
+		// 39 圖都有皮皮 zone → evidence 必須明記 zone/zone_spawn 是皮皮 manifest 原值。
+		for _, want := range []string{"zone_source=pipi_manifest_zones", "zone_spawn_source=pipi_manifest_zones"} {
+			if !strings.Contains(b.Evidence, want) {
+				t.Fatalf("map %d 的 evidence 應明記 %q", mapID, want)
+			}
+		}
+	}
+	// map 450（拉斯塔巴德正門）是 A 的 GRID_DIFF_excluded（pipi 256x192 vs Whale 192x192）→ 不得綁定。
+	for _, id := range []int16{450} {
+		if b := table.ByInternalMap(id); b != nil {
+			t.Fatalf("map %d 是 GRID_DIFF 排除圖，不得有綁定（得到 %s v%d）", id, b.BindingID, b.BindingVersion)
+		}
+	}
+	// batch3 綁定不得有 spawn_not_passable / spawn_outside_terrain。
+	for _, p := range table.Validate(maps) {
+		if p.Code == "spawn_not_passable" || p.Code == "spawn_outside_terrain" {
+			t.Fatalf("batch3 綁定的 spawn 驗証失敗：%s", p.String())
 		}
 	}
 }
