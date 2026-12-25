@@ -547,6 +547,7 @@ func run() error {
 		Npcs:             npcTable,
 		MobSkills:        mobSkillTable,
 		MapData:          mapDataTable,
+		MapBindings:      mapBindingTable,
 		Polys:            polymorphTable,
 		ArmorSets:        armorSetTable,
 		ItemPowers:       itemPowerTable,

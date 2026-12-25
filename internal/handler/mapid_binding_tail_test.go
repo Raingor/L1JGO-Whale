@@ -1,0 +1,159 @@
+package handler
+
+import (
+	"encoding/binary"
+	stdnet "net"
+	"strconv"
+	"testing"
+
+	"github.com/l1jgo/server/internal/data"
+	l1net "github.com/l1jgo/server/internal/net"
+	"github.com/l1jgo/server/internal/net/packet"
+	"go.uber.org/zap"
+)
+
+// S_MapID 的既有前綴（Java S_MapID 原樣）：opcode(1) + mapId(H) + underwater(C) + 3 個未用 int(D)。
+const mapIDPacketPrefixLen = 1 + 2 + 1 + 12
+
+type mapBindingTail struct {
+	version    int
+	bindingID  string
+	sourceKind string
+	pipiMapID  string
+}
+
+func newMapIDTestSession(t *testing.T, id uint64) *l1net.Session {
+	t.Helper()
+	client, server := stdnet.Pipe()
+	t.Cleanup(func() { _ = client.Close() })
+	sess := l1net.NewSession(server, id, 32, 32, 0, zap.NewNop())
+	t.Cleanup(sess.Close)
+	return sess
+}
+
+// drainMapIDPackets 取出這一次 Send 的封包（與 whale-bridge 收到的一模一樣的位元組）。
+func drainMapIDPackets(sess *l1net.Session) [][]byte {
+	sess.FlushOutput()
+	var packets [][]byte
+	for {
+		select {
+		case pkt := <-sess.OutQueue:
+			packets = append(packets, pkt)
+		default:
+			return packets
+		}
+	}
+}
+
+// readMapBindingTail 用與 whale-bridge decode.go 相同的方式讀尾端：
+// 舊 server 沒有這段時 Remaining()==0 → version 0（沒有綁定）。
+func readMapBindingTail(t *testing.T, pkt []byte) mapBindingTail {
+	t.Helper()
+	r := packet.NewReader(pkt)
+	_ = r.ReadH() // mapId
+	_ = r.ReadC() // underwater
+	_ = r.ReadD()
+	_ = r.ReadD()
+	_ = r.ReadD()
+	if r.Remaining() < 1 {
+		return mapBindingTail{}
+	}
+	tail := mapBindingTail{version: int(r.ReadC())}
+	if tail.version == 0 {
+		return tail
+	}
+	tail.bindingID = r.ReadS()
+	tail.sourceKind = r.ReadS()
+	tail.pipiMapID = r.ReadS()
+	return tail
+}
+
+func sendMapIDForTest(t *testing.T, table *data.MapBindingTable, mapID int16) []byte {
+	t.Helper()
+	sess := newMapIDTestSession(t, 1)
+	sendMapIDForPlayer(sess, nil, mapID, &Deps{MapBindings: table})
+	packets := drainMapIDPackets(sess)
+	if len(packets) != 1 {
+		t.Fatalf("map %d: want 1 packet, got %d", mapID, len(packets))
+	}
+	return packets[0]
+}
+
+// TestSendMapIDReportsServerBindingTail 驗證 S_MapID 前綴（mapId/underwater/3 個未用 int）不變，
+// 且尾端回報的是「版本切片後」實際生效的綁定：L1JGO_MAP_BINDING_VERSION=3 時 20 沒有任何綁定、
+// 53 只有 v3；=2 時 53 回到 v2 fallback；=1 時只剩 2005 基準。
+func TestSendMapIDReportsServerBindingTail(t *testing.T) {
+	full, err := data.LoadMapBindings("../../data/yaml/map_bindings.yaml")
+	if err != nil {
+		t.Fatalf("load map_bindings.yaml: %v", err)
+	}
+	cases := []struct {
+		name        string
+		slice       int
+		mapID       int16
+		wantVersion int
+		wantID      string
+		wantKind    string
+	}{
+		{"v4/map20", 0, 20, 4, "b-20-pipi-terrain-0004", "pipi_public_native_terrain_v341"},
+		{"v4/map53", 0, 53, 3, "b-53-pipi-terrain-0003", "pipi_public_native_terrain_v341"},
+		{"v4/map2005", 0, 2005, 1, "b-2005-classic-art-0001", "classic_scene_art"},
+		{"slice4/map20", 4, 20, 4, "b-20-pipi-terrain-0004", "pipi_public_native_terrain_v341"},
+		{"slice3/map20-no-binding", 3, 20, 0, "", ""},
+		{"slice3/map46-no-binding", 3, 46, 0, "", ""},
+		{"slice3/map53", 3, 53, 3, "b-53-pipi-terrain-0003", "pipi_public_native_terrain_v341"},
+		{"slice3/map63", 3, 63, 3, "b-63-pipi-terrain-0003", "pipi_public_native_terrain_v341"},
+		{"slice3/map72", 3, 72, 3, "b-72-pipi-terrain-0003", "pipi_public_native_terrain_v341"},
+		{"slice3/map2005", 3, 2005, 1, "b-2005-classic-art-0001", "classic_scene_art"},
+		{"slice2/map53", 2, 53, 2, "b-53-legacy-fallback-0002", "legacy_local_classic_whale_fallback"},
+		{"slice2/map20-no-binding", 2, 20, 0, "", ""},
+		{"slice1/map53-no-binding", 1, 53, 0, "", ""},
+		{"slice1/map2005", 1, 2005, 1, "b-2005-classic-art-0001", "classic_scene_art"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			pkt := sendMapIDForTest(t, full.UpToVersion(tc.slice), tc.mapID)
+			if pkt[0] != packet.S_OPCODE_WORLD {
+				t.Fatalf("opcode = %d want %d", pkt[0], packet.S_OPCODE_WORLD)
+			}
+			if got := int16(binary.LittleEndian.Uint16(pkt[1:3])); got != tc.mapID {
+				t.Fatalf("mapId = %d want %d", got, tc.mapID)
+			}
+			if pkt[3] != 0 {
+				t.Fatalf("underwater = %d want 0", pkt[3])
+			}
+			for i := 4; i < mapIDPacketPrefixLen; i++ {
+				if pkt[i] != 0 {
+					t.Fatalf("prefix int byte %d = %d want 0", i, pkt[i])
+				}
+			}
+			tail := readMapBindingTail(t, pkt)
+			if tail.version != tc.wantVersion || tail.bindingID != tc.wantID || tail.sourceKind != tc.wantKind {
+				t.Fatalf("tail = %+v want version=%d id=%q kind=%q", tail, tc.wantVersion, tc.wantID, tc.wantKind)
+			}
+			if tc.wantVersion > 0 {
+				wantPipi := ""
+				if tc.wantKind == "pipi_public_native_terrain_v341" {
+					wantPipi = strconv.Itoa(int(tc.mapID))
+				}
+				if tail.pipiMapID != wantPipi {
+					t.Fatalf("pipiMapId = %q want %q", tail.pipiMapID, wantPipi)
+				}
+			}
+		})
+	}
+}
+
+// TestSendMapIDWithoutDepsReportsNoBinding：沒有綁定表（例如 system 套件呼叫的 SendMapID）時
+// 明確回報 version=0，前端就不會渲染任何皮皮地形（fail-closed）。
+func TestSendMapIDWithoutDepsReportsNoBinding(t *testing.T) {
+	sess := newMapIDTestSession(t, 2)
+	SendMapID(sess, 20, false)
+	packets := drainMapIDPackets(sess)
+	if len(packets) != 1 {
+		t.Fatalf("want 1 packet, got %d", len(packets))
+	}
+	if tail := readMapBindingTail(t, packets[0]); tail.version != 0 || tail.bindingID != "" {
+		t.Fatalf("tail = %+v want no binding", tail)
+	}
+}
