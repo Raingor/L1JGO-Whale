@@ -75,6 +75,11 @@ func handleLogin(sess *net.Session, r *packet.Reader, deps *Deps, auto bool) {
 
 	// Auto-create if enabled
 	if account == nil {
+		if deps.Config.Character.AutoCreateAccounts && !validNewPassword(password) {
+			// 新帳號密碼政策（最少 8 位、特殊符號只允許 _ 或 ?）；既有帳號登入不受影響。
+			sendLoginResult(sess, wrongPassCode)
+			return
+		}
 		if deps.Config.Character.AutoCreateAccounts {
 			account, err = deps.AccountRepo.Create(ctx, accountName, password, ip, ip)
 			if err != nil {
@@ -130,6 +135,21 @@ func handleLogin(sess *net.Session, r *packet.Reader, deps *Deps, auto bool) {
 
 // sendLoginResult 發送 S_LoginResult。
 // Java 格式: [C opcode][H reason][D 0][D 0][D 0]
+
+func validNewPassword(password string) bool {
+	if len(password) < 8 || len(password) > 64 {
+		return false
+	}
+	for i := 0; i < len(password); i++ {
+		c := password[i]
+		if (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '?' {
+			continue
+		}
+		return false
+	}
+	return true
+}
+
 func sendLoginResult(sess *net.Session, reason byte) {
 	w := packet.NewWriterWithOpcode(packet.S_OPCODE_LOGIN_CHECK)
 	w.WriteH(uint16(reason)) // Java: writeH(reason) — 2 bytes
