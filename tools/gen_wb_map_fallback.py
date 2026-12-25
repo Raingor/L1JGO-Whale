@@ -9,12 +9,12 @@
 產出只含 Whale 自己的通行位元與綁定數值；場景圖是 idle-lineage-class-3 既有的 Classic 逐區圖，
 不是皮皮原圖（source_kind=legacy_local_classic_whale_fallback、pipi_map_id 空 = CHECK）。
 
-另外（mapping_version 4 起）：皮皮公開原生地形（status=pilot_import_candidate）的圖也補一份
+另外（mapping_version 4 起，v5 也適用）：皮皮公開原生地形（status=pilot_import_candidate）的圖也補一份
 WB_MAP_TILES 通行位元（一樣只取 Whale map/<id>.txt bit0-1，不含任何皮皮素材），讓小地圖、
 本地走路預測、A* 尋路、本地預檢與 53/63/72 同等待遇。這些圖的「呈現」歸 js/46+js/47，
 本檔只給 Whale 權威的通行位元；scene（bg）仍只給 3 筆 v2 fallback，不動。
-注意：batch1 15 張圖的 pipi edges 與 Whale 走位位元有 3.2–6.9% 差異
-（綁定 pipi_terrain.edges_check=identical_except_check，CHECK）→ 鏡射一律用 Whale
+注意：batch1 15 張圖的 pipi edges 與 Whale 走位位元有 3.2–6.9% 差異，batch2 4 張圖
+（59、75、3、521；v5）也是 identical_except_check（CHECK，未解讀）（綁定 pipi_terrain.edges_check=identical_except_check，CHECK）→ 鏡射一律用 Whale
 （walk_mask_source=whale_tiles），小地圖畫的是 Whale 通行位元，不是皮皮地形縮圖。
 
 用法：

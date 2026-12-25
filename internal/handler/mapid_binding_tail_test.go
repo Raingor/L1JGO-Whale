@@ -80,8 +80,8 @@ func sendMapIDForTest(t *testing.T, table *data.MapBindingTable, mapID int16) []
 }
 
 // TestSendMapIDReportsServerBindingTail 驗證 S_MapID 前綴（mapId/underwater/3 個未用 int）不變，
-// 且尾端回報的是「版本切片後」實際生效的綁定：L1JGO_MAP_BINDING_VERSION=3 時 20 沒有任何綁定、
-// 53 只有 v3；=2 時 53 回到 v2 fallback；=1 時只剩 2005 基準。
+// 且尾端回報的是「版本切片後」實際生效的綁定：L1JGO_MAP_BINDING_VERSION=4 時 batch2 圖（例 21）
+// 沒有任何綁定、20 仍是 v4；=3 時 20 沒有綁定、53 只有 v3；=2 時 53 回到 v2 fallback；=1 時只剩 2005 基準。
 func TestSendMapIDReportsServerBindingTail(t *testing.T) {
 	full, err := data.LoadMapBindings("../../data/yaml/map_bindings.yaml")
 	if err != nil {
@@ -95,10 +95,19 @@ func TestSendMapIDReportsServerBindingTail(t *testing.T) {
 		wantID      string
 		wantKind    string
 	}{
-		{"v4/map20", 0, 20, 4, "b-20-pipi-terrain-0004", "pipi_public_native_terrain_v341"},
-		{"v4/map53", 0, 53, 3, "b-53-pipi-terrain-0003", "pipi_public_native_terrain_v341"},
-		{"v4/map2005", 0, 2005, 1, "b-2005-classic-art-0001", "classic_scene_art"},
+		{"v5/map21", 0, 21, 5, "b-21-pipi-terrain-0005", "pipi_public_native_terrain_v341"},
+		{"v5/map3", 0, 3, 5, "b-3-pipi-terrain-0005", "pipi_public_native_terrain_v341"},
+		{"v5/map530", 0, 530, 5, "b-530-pipi-terrain-0005", "pipi_public_native_terrain_v341"},
+		{"v5/map20", 0, 20, 4, "b-20-pipi-terrain-0004", "pipi_public_native_terrain_v341"},
+		{"v5/map53", 0, 53, 3, "b-53-pipi-terrain-0003", "pipi_public_native_terrain_v341"},
+		{"v5/map2005", 0, 2005, 1, "b-2005-classic-art-0001", "classic_scene_art"},
+		{"slice5/map21", 5, 21, 5, "b-21-pipi-terrain-0005", "pipi_public_native_terrain_v341"},
+		{"slice4/map21-no-binding", 4, 21, 0, "", ""},
+		{"slice4/map3-no-binding", 4, 3, 0, "", ""},
+		{"slice4/map530-no-binding", 4, 530, 0, "", ""},
+		{"slice4/map46", 4, 46, 4, "b-46-pipi-terrain-0004", "pipi_public_native_terrain_v341"},
 		{"slice4/map20", 4, 20, 4, "b-20-pipi-terrain-0004", "pipi_public_native_terrain_v341"},
+		{"slice5/map53", 5, 53, 3, "b-53-pipi-terrain-0003", "pipi_public_native_terrain_v341"},
 		{"slice3/map20-no-binding", 3, 20, 0, "", ""},
 		{"slice3/map46-no-binding", 3, 46, 0, "", ""},
 		{"slice3/map53", 3, 53, 3, "b-53-pipi-terrain-0003", "pipi_public_native_terrain_v341"},

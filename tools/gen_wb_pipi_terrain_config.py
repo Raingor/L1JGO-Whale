@@ -3,7 +3,7 @@
 
 單一真實來源是 L1JGO-Whale 自己的資料：
   * data/yaml/map_bindings.yaml  → status=pilot_import_candidate / source_kind=pipi_public_native_terrain_v341
-                                   的綁定（mapping_version 3）：bounds、blocks、投影常數、asset_base、
+                                   的綁定（mapping_version 3/4/5）：bounds、blocks、投影常數、asset_base、
                                    zone/zone_spawn、授權標註、portal（Whale 本機 fallback）
   * data/yaml/map_list.yaml      → 地圖名稱與 bounds（權威，綁定不得與其不一致）
 
@@ -11,9 +11,10 @@
 原始素材在本機 untracked 目錄（asset_base），由前端在瀏覽器裡自己讀 map.json / block JSON / tiles。
 
 版本切片（與伺服端的 L1JGO_MAP_BINDING_VERSION 同一個旋鈕）：
-  預設輸出所有 pilot_import_candidate 綁定（mapping_version 4 = 3 張 v3 試點 + 17 張 v4 batch1）。
+  預設輸出所有 pilot_import_candidate 綁定（mapping_version 5 = 3 張 v3 試點 + 17 張 v4 batch1 + 13 張 v5 batch2）.
   `--max-binding-version 3`（或環境變數 L1JGO_MAP_BINDING_VERSION=3）只輸出 binding_version <= 3
-  → 前端回到「只有 3 張試點圖有皮皮地形」，其餘圖顯示 Whale 原生「此區域尚未提供地圖」，
+  → 前端回到「只有 3 張試點圖有皮皮地形」，其餘圖顯示 Whale 原生「此區域尚未提供地圖」；
+  `--max-binding-version 4` 則只輸出 v3 + v4（20 圖，不含 batch2 的 13 張 v5）
   對齊伺服端同一環境變數切出來的綁定表（見 internal/data/mapbinding.go UpToVersion）。
 
 用法：
