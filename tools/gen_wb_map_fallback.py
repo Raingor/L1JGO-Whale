@@ -9,6 +9,14 @@
 產出只含 Whale 自己的通行位元與綁定數值；場景圖是 idle-lineage-class-3 既有的 Classic 逐區圖，
 不是皮皮原圖（source_kind=legacy_local_classic_whale_fallback、pipi_map_id 空 = CHECK）。
 
+另外（mapping_version 4 起）：皮皮公開原生地形（status=pilot_import_candidate）的圖也補一份
+WB_MAP_TILES 通行位元（一樣只取 Whale map/<id>.txt bit0-1，不含任何皮皮素材），讓小地圖、
+本地走路預測、A* 尋路、本地預檢與 53/63/72 同等待遇。這些圖的「呈現」歸 js/46+js/47，
+本檔只給 Whale 權威的通行位元；scene（bg）仍只給 3 筆 v2 fallback，不動。
+注意：batch1 15 張圖的 pipi edges 與 Whale 走位位元有 3.2–6.9% 差異
+（綁定 pipi_terrain.edges_check=identical_except_check，CHECK）→ 鏡射一律用 Whale
+（walk_mask_source=whale_tiles），小地圖畫的是 Whale 通行位元，不是皮皮地形縮圖。
+
 用法：
   python3 tools/gen_wb_map_fallback.py            # 寫出檔案
   python3 tools/gen_wb_map_fallback.py --check    # 只比對（不一致則 exit 1）
@@ -31,6 +39,9 @@ OUT_REL = os.path.join("js", "43-wb-map-fallback.js")
 
 FALLBACK_STATUS = "fallback_candidate"
 FALLBACK_SOURCE = "legacy_local_classic_whale_fallback"
+
+PILOT_STATUS = "pilot_import_candidate"
+PILOT_SOURCE = "pipi_public_native_terrain_v341"
 
 
 def jpeg_size(path):
@@ -183,15 +194,39 @@ def build(frontend_root):
             raise ValueError(f"map {map_id}: 出生點不在場景圖覆蓋範圍內")
         lines.append(mirror["sha256"])
 
+    # 皮皮公開原生地形（v3/v4）的圖：只補 Whale 通行位元（小地圖 / 本地走路預測 / A* 尋路 /
+    # 本地預檢）。已經有同圖 v2 fallback 鏡射的（53/63/72）不重複輸出——兩邊來源同一份 map/<id>.txt。
+    # scene（bg 場景圖）不補：那些圖的畫面由 js/46-wb-pipi-terrain-config.js + js/47 負責。
+    pilots = sorted(
+        (b for b in bindings_doc["bindings"]
+         if b.get("status") == PILOT_STATUS and b.get("source_kind") == PILOT_SOURCE),
+        key=lambda b: int(b["internal_map_id"]),
+    )
+    pilot_tiles = {}
+    for b in pilots:
+        map_id = int(b["internal_map_id"])
+        if map_id in tiles:
+            continue
+        bounds = {k: int(b["bounds"][k]) for k in ("x0", "x1", "y0", "y1")}
+        pilot_tiles[map_id] = load_walk_mirror(map_id, bounds)
+        tiles[map_id] = pilot_tiles[map_id]
+        lines.append(pilot_tiles[map_id]["sha256"])
+
     digest = hashlib.sha256("\n".join(lines).encode()).hexdigest()
     out = []
     out.append("/* Auto-generated read-only fallback map mirror + binding registry. 勿手改。")
     out.append(" * Generator: L1JGO-Whale/tools/gen_wb_map_fallback.py（--check 可驗證是否同步）。")
     out.append(f" * Source of truth: L1JGO-Whale/data/yaml/map_bindings.yaml（mapping_version "
-               f"{bindings_doc['mapping_version']}；本檔只鏡射 status=fallback_candidate 的 "
-               f"{len(fallbacks)} 筆 v2 fallback 綁定 = mapping_version 3 的回退點）+ map/<id>.txt 通行位元。")
-    out.append(" * 皮皮公開原生地形（mapping_version 3）由 js/46-wb-pipi-terrain-config.js + js/47-wb-pipi-terrain.js 負責；"
-               "停用那兩個檔就回到本檔的 v2 Classic fallback 呈現。")
+               f"{bindings_doc['mapping_version']}；本檔鏡射 status=fallback_candidate 的 "
+               f"{len(fallbacks)} 筆 v2 fallback 綁定 = v3/v4 的回退點，另補 "
+               f"{len(pilot_tiles)} 筆 status=pilot_import_candidate 圖的 Whale 通行位元）+ map/<id>.txt 通行位元。")
+    out.append(" * 皮皮公開原生地形（mapping_version 3/4）的「呈現」由 js/46-wb-pipi-terrain-config.js + "
+               "js/47-wb-pipi-terrain.js 負責；停用那兩個檔就回到本檔的 v2 Classic fallback 呈現（3 張圖）"
+               "或 Whale 原生「此區域尚未提供地圖」（其餘圖）。")
+    out.append(" * 本檔的 WB_MAP_TILES 一律是 Whale map/<id>.txt 的 bit0-1（walk_mask_source=whale_tiles）："
+               "batch1 15 張圖的 pipi edges 與 Whale 走位位元有 3.2–6.9% 差異"
+               "（綁定 pipi_terrain.edges_check=identical_except_check，CHECK），"
+               "所以小地圖/走路預測/尋路/本地預檢都用 Whale 權威，不是皮皮地形縮圖。")
     out.append(" * 這些圖面是既有合法本機 Classic 逐區圖，不是皮皮原圖：")
     out.append(" *   source_type=legacy_local_classic_whale_fallback、status=fallback_candidate、pipi_map_id 空（CHECK）。")
     out.append(" * 場景圖只覆蓋地圖的一部分：bounds 是 Whale 權威邊界，coverage 是圖面真實覆蓋範圍，")

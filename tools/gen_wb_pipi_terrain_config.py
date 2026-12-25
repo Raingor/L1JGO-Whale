@@ -10,10 +10,17 @@
 產出只含綁定數值（誰也不含）：不含任何皮皮圖檔、block JSON、tiles webp。
 原始素材在本機 untracked 目錄（asset_base），由前端在瀏覽器裡自己讀 map.json / block JSON / tiles。
 
+版本切片（與伺服端的 L1JGO_MAP_BINDING_VERSION 同一個旋鈕）：
+  預設輸出所有 pilot_import_candidate 綁定（mapping_version 4 = 3 張 v3 試點 + 17 張 v4 batch1）。
+  `--max-binding-version 3`（或環境變數 L1JGO_MAP_BINDING_VERSION=3）只輸出 binding_version <= 3
+  → 前端回到「只有 3 張試點圖有皮皮地形」，其餘圖顯示 Whale 原生「此區域尚未提供地圖」，
+  對齊伺服端同一環境變數切出來的綁定表（見 internal/data/mapbinding.go UpToVersion）。
+
 用法：
   python3 tools/gen_wb_pipi_terrain_config.py                      # 寫出檔案
   python3 tools/gen_wb_pipi_terrain_config.py --check              # 只比對（不一致 exit 1）
   python3 tools/gen_wb_pipi_terrain_config.py --assets-root DIR    # 額外核對本機素材與綁定一致
+  python3 tools/gen_wb_pipi_terrain_config.py --max-binding-version 3   # 只輸出 v3 以前（回退切片）
 """
 
 import argparse
@@ -86,7 +93,7 @@ def map_entry(binding, map_name):
     }
 
 
-def build(frontend_root):
+def build(frontend_root, max_binding_version=0):
     bindings_doc = yaml.safe_load(open(os.path.join(REPO, "data", "yaml", "map_bindings.yaml"), encoding="utf-8"))
     maps_doc = yaml.safe_load(open(os.path.join(REPO, "data", "yaml", "map_list.yaml"), encoding="utf-8"))
     map_names = {int(m["map_id"]): m["name"] for m in maps_doc["maps"]}
@@ -94,6 +101,8 @@ def build(frontend_root):
     pilots = {}
     for b in bindings_doc["bindings"]:
         if b.get("status") != PILOT_STATUS or b.get("source_kind") != PILOT_SOURCE:
+            continue
+        if max_binding_version and int(b["binding_version"]) > max_binding_version:
             continue
         map_id = int(b["internal_map_id"])
         if not b["pipi_map_id"]:
@@ -120,8 +129,9 @@ def build(frontend_root):
     out = []
     out.append("/* Auto-generated pipi native-terrain pilot config. 勿手改。")
     out.append(" * Generator: L1JGO-Whale/tools/gen_wb_pipi_terrain_config.py（--check 可驗證是否同步）。")
+    slice_note = f"；本檔只收 binding_version <= {max_binding_version}（回退切片）" if max_binding_version else ""
     out.append(f" * Source of truth: L1JGO-Whale/data/yaml/map_bindings.yaml mapping_version "
-               f"{bindings_doc['mapping_version']}（pilot_import_candidate {len(entries)} 筆）。")
+               f"{bindings_doc['mapping_version']}（pilot_import_candidate {len(entries)} 筆{slice_note}）。")
     out.append(" * 這裡只有綁定數值，沒有任何皮皮圖檔：map.json / block JSON / tiles/*.webp 在本機")
     out.append(" * untracked 目錄（assetBase，預設 research/pipi-native-terrain-v341/），不進 Git、不部署。")
     out.append(" * 授權：revision 3.4.341 圖集原著作為 NCSoft；皮皮站方僅個人研究/教學、禁商業 →")
@@ -189,14 +199,23 @@ def check_assets(assets_root, entries):
     return problems, stats
 
 
+def max_binding_version_from(args):
+    """--max-binding-version 優先；沒給就看環境變數 L1JGO_MAP_BINDING_VERSION（與伺服端同一旋鈕）。"""
+    raw = args.max_binding_version or os.environ.get("L1JGO_MAP_BINDING_VERSION", "")
+    return int(raw) if raw else 0
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--frontend-root", default=DEFAULT_FRONTEND)
     ap.add_argument("--check", action="store_true", help="只比對現有檔案，不一致 exit 1")
     ap.add_argument("--assets-root", default="", help="本機 untracked 素材根目錄（額外核對 map.json/blocks/tiles）")
+    ap.add_argument("--max-binding-version", default="",
+                    help="只用 binding_version <= N 的綁定（回退切片；預設全部）")
     args = ap.parse_args()
 
-    content = build(args.frontend_root)
+    maxv = max_binding_version_from(args)
+    content = build(args.frontend_root, maxv)
     target = os.path.join(args.frontend_root, OUT_REL)
     if args.check:
         if not os.path.exists(target):
@@ -219,7 +238,8 @@ def main():
         names = {int(m["map_id"]): m["name"] for m in maps_doc["maps"]}
         entries = {int(b["internal_map_id"]): map_entry(b, names[int(b["internal_map_id"])])
                    for b in bindings_doc["bindings"]
-                   if b.get("status") == PILOT_STATUS and b.get("source_kind") == PILOT_SOURCE}
+                   if b.get("status") == PILOT_STATUS and b.get("source_kind") == PILOT_SOURCE
+                   and not (maxv and int(b["binding_version"]) > maxv)}
         problems, stats = check_assets(args.assets_root, entries)
         if problems:
             print("ASSET CHECK FAILED:", file=sys.stderr)
