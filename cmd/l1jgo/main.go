@@ -203,17 +203,20 @@ func run() error {
 	if err != nil {
 		return fmt.Errorf("load map bindings: %w", err)
 	}
-	// 按版本回退：L1JGO_MAP_BINDING_VERSION=1 只啟用 binding_version <= 1 的基準綁定，
-	// 也就是整批關掉 fallback 試點，回到 Whale 原生呈現（碰撞/移動本來就不靠綁定）。
+	// 按版本回退：L1JGO_MAP_BINDING_VERSION=2 回到 v2 Classic fallback 呈現、=1 只剩 2005 基準，
+	// 也就是整批關掉皮皮原生地形試點（碰撞/移動本來就不靠綁定）。
 	if raw := os.Getenv("L1JGO_MAP_BINDING_VERSION"); raw != "" {
 		v, convErr := strconv.Atoi(raw)
 		if convErr != nil {
 			return fmt.Errorf("L1JGO_MAP_BINDING_VERSION: %w", convErr)
 		}
 		mapBindingTable = mapBindingTable.UpToVersion(v)
-		log.Info("地圖綁定版本上限", zap.Int("binding_version_max", v), zap.Int("bindings", mapBindingTable.Count()))
+		log.Info("地圖綁定版本上限",
+			zap.Int("binding_version_max", v),
+			zap.Int("bindings", mapBindingTable.Count()),
+			zap.Int("active", mapBindingTable.ActiveCount()))
 	}
-	printStat("地圖綁定", mapBindingTable.Count())
+	printStat("地圖綁定", mapBindingTable.ActiveCount())
 	for _, p := range mapBindingTable.Validate(mapDataTable) {
 		log.Warn("地圖綁定待處理",
 			zap.String("binding", p.BindingID),

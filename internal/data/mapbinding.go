@@ -28,6 +28,9 @@ const (
 	// BindingStatusFallbackCandidate：以既有合法本機素材（Classic 場景圖 + Whale 格網）做的
 	// 技術試點；不是皮皮原圖，pipi_map_id 必須留空（CHECK）。
 	BindingStatusFallbackCandidate = "fallback_candidate"
+	// BindingStatusPilotImportCandidate：皮皮公開原生地形（native-terrain-v341）的本機可逆匯入
+	// 試點；pipi_map_id 必須有值（= manifest 的 map id），原始圖檔只在本機 untracked 目錄。
+	BindingStatusPilotImportCandidate = "pilot_import_candidate"
 
 	// WalkMaskWhaleTiles：碰撞用 Whale 自己的 map/{id}.txt 通行位元。
 	WalkMaskWhaleTiles = "whale_tiles"
@@ -41,6 +44,9 @@ const (
 	// BindingSourceLegacyLocalFallback：像素欄位描述既有合法本機 Classic 場景圖，用於 fallback
 	// 技術試點；不是皮皮來源圖面，不得據此宣稱皮皮座標完成。
 	BindingSourceLegacyLocalFallback = "legacy_local_classic_whale_fallback"
+	// BindingSourcePipiNativeTerrain：呈現來源是皮皮公開原生地形（map.json + 每 block JSON +
+	// tiles/*.webp）。圖檔本身不進 Git，只在本機 untracked 目錄（見 BindingPipiTerrain.AssetBase）。
+	BindingSourcePipiNativeTerrain = "pipi_public_native_terrain_v341"
 
 	// BindingCameraArtRect：鏡頭夾在場景圖覆蓋範圍內（現況 2005 基準行為）。
 	BindingCameraArtRect = "art_rect"
@@ -49,6 +55,22 @@ const (
 
 	// RollbackWhaleNativeTiles：回退到「不改任何東西」的現況（Whale 原生 tile + 現有場景圖）。
 	RollbackWhaleNativeTiles = "whale_native_tiles"
+
+	// PipiTerrainProjectionIsometric：pipi 原生地形的等距投影
+	// （sx=(col+row)*24, sy=(row-col)*12；1 世界格 = 48x24 px 菱形 = 2 個 24x24 sprite）。
+	PipiTerrainProjectionIsometric = "isometric"
+	// PipiTerrainLicenseResearchOnly：素材授權狀態（僅個人研究、禁商業、不進 Git、不部署）。
+	PipiTerrainLicenseResearchOnly = "research_only_no_commercial_no_git"
+
+	// PortalsSourceWhaleFallback：皮皮公開資料沒有 portal 欄位，門/出口用 Whale 本機 portal_list。
+	PortalsSourceWhaleFallback = "whale_local_fallback"
+	// NpcPosSourceWhaleSpawnList：NPC 定點用 Whale 自己的 spawn_list（皮皮 NPC 座標需登入 → CHECK）。
+	NpcPosSourceWhaleSpawnList = "whale_spawn_list"
+
+	// PipiEdgesIdentical：pipi edges 與 Whale map/<id>.txt 通行位元逐格相同。
+	PipiEdgesIdentical = "identical"
+	// PipiEdgesIdenticalExceptCheck：除少數格（已知 CHECK，例如 Whale 多帶 0x20）外相同。
+	PipiEdgesIdenticalExceptCheck = "identical_except_check"
 )
 
 // BindingGrid 是來源圖面像素 → 世界格網的唯一換算來源。
@@ -99,6 +121,36 @@ type BindingSpawn struct {
 	Heading int16 `yaml:"heading"`
 }
 
+// BindingPipiTerrain 描述一筆 pipi 公開原生地形（native-terrain-v341）來源。
+//
+// 圖檔（map.json、每 block JSON、tiles/*.webp）不進 Git，只在本機 untracked 目錄；
+// AssetBase 相對於前端根目錄。這裡只記事實：manifest revision、投影常數、block 清單、
+// 圖集數、區名/zone spawn、授權狀態。
+// 投影常數綁死等距投影：cell_w 必須 = 2*tile_size、cell_h 必須 = tile_size，
+// 所以結構上不得宣告 x/y 不同比例的拉伸。
+type BindingPipiTerrain struct {
+	AssetBase    string       `yaml:"asset_base"`
+	Revision     string       `yaml:"revision"`
+	Projection   string       `yaml:"projection"`
+	TileSize     int          `yaml:"tile_size"`
+	CellW        int          `yaml:"cell_w"`
+	CellH        int          `yaml:"cell_h"`
+	BlockCells   int          `yaml:"block_cells"`
+	GridCells    []int        `yaml:"grid_cells"`    // [w,h] = map.json 的 x1-x0+1 / y1-y0+1
+	Blocks       [][]int      `yaml:"blocks"`        // [[bx,by]...] = map.json 的 blocks（世界格 / block_cells）
+	TilesetCount int          `yaml:"tileset_count"` // 該圖唯一 tileset（atlas）數
+	EdgesCheck   string       `yaml:"edges_check"`   // identical | identical_except_check
+	Zone         string       `yaml:"zone"`          // 皮皮 manifest zones 的區名（中文）
+	ZoneSpawn    BindingCoord `yaml:"zone_spawn"`    // 皮皮 zone 的 spawn（世界格）
+	License      string       `yaml:"license"`       // research_only_no_commercial_no_git
+}
+
+// BindingCoord 是一個世界格座標（無 heading）。
+type BindingCoord struct {
+	X int32 `yaml:"x"`
+	Y int32 `yaml:"y"`
+}
+
 // BindingPortal 描述此圖的門／出口／跨圖映射；Src 一律在此綁定的內部地圖上。
 type BindingPortal struct {
 	Kind     string `yaml:"kind"` // door | exit | cross_map
@@ -123,6 +175,13 @@ type MapBinding struct {
 	BoundsVerified bool          `yaml:"bounds_verified"`
 	// SourceImage 非 nil 時，代表有本機場景圖支撐這個綁定的呈現（像素↔格網見 Grid）。
 	SourceImage *BindingSourceImage `yaml:"source_image"`
+	// PipiTerrain 非 nil 時，代表呈現來自 pipi 公開原生地形（native-terrain-v341）。
+	// 與 SourceImage 互斥：一張 fallback 場景圖不得冒充皮皮原生地形。
+	PipiTerrain *BindingPipiTerrain `yaml:"pipi_terrain"`
+	// PortalsSource 記録門/出口資料的來源（皮皮公開資料沒有 portal 欄位）。
+	PortalsSource string `yaml:"portals_source"`
+	// NpcPosSource 記録 NPC 定點資料的來源（皮皮 NPC 座標需登入，仍 CHECK）。
+	NpcPosSource string `yaml:"npc_pos_source"`
 	// CameraClamp：鏡頭要夾在場景圖範圍（art_rect）還是整張內部地圖（map_bounds）。
 	CameraClamp       string          `yaml:"camera_clamp"`
 	WalkMaskSource    string          `yaml:"walk_mask_source"`
@@ -192,6 +251,78 @@ func (b *MapBinding) SceneCoveragePercent() float64 {
 	return float64(int64(ix1-ix0+1)*int64(iy1-iy0+1)) / float64(mapTiles) * 100
 }
 
+// TerrainRect 回傳 pipi 原生地形（blocks 聯集）覆蓋的格網區間；沒有 pipi_terrain 時 ok=false。
+// block (bx,by) 覆蓋世界格 x ∈ [bx*block_cells, bx*block_cells+block_cells-1]、y 同理。
+func (b *MapBinding) TerrainRect() (BindingBounds, bool) {
+	t := b.PipiTerrain
+	if t == nil || t.BlockCells <= 0 || len(t.Blocks) == 0 {
+		return BindingBounds{}, false
+	}
+	out := BindingBounds{
+		X0: math.MaxInt32, X1: math.MinInt32,
+		Y0: math.MaxInt32, Y1: math.MinInt32,
+	}
+	cell := int32(t.BlockCells)
+	for _, blk := range t.Blocks {
+		if len(blk) != 2 {
+			return BindingBounds{}, false
+		}
+		x0, y0 := int32(blk[0])*cell, int32(blk[1])*cell
+		out.X0 = min(out.X0, x0)
+		out.X1 = max(out.X1, x0+cell-1)
+		out.Y0 = min(out.Y0, y0)
+		out.Y1 = max(out.Y1, y0+cell-1)
+	}
+	return out, true
+}
+
+// HasTerrainBlock 回報世界格 (x,y) 是否落在一個存在的 pipi block 内。
+func (b *MapBinding) HasTerrainBlock(x, y int32) bool {
+	t := b.PipiTerrain
+	if t == nil || t.BlockCells <= 0 {
+		return false
+	}
+	cell := int32(t.BlockCells)
+	for _, blk := range t.Blocks {
+		if len(blk) != 2 {
+			continue
+		}
+		if x >= int32(blk[0])*cell && x < int32(blk[0])*cell+cell &&
+			y >= int32(blk[1])*cell && y < int32(blk[1])*cell+cell {
+			return true
+		}
+	}
+	return false
+}
+
+// TerrainCoveragePercent 回傳 pipi 原生地形（blocks）覆蓋這張內部地圖的面積百分比
+// （只算與 bounds 重疊的格）。與 SceneRect 不同：blocks 就是皮皮地形自己的範圍，不是猜想的圖面。
+func (b *MapBinding) TerrainCoveragePercent() float64 {
+	t := b.PipiTerrain
+	if t == nil || t.BlockCells <= 0 || len(t.Blocks) == 0 {
+		return 0
+	}
+	mapTiles := int64(b.Bounds.X1-b.Bounds.X0+1) * int64(b.Bounds.Y1-b.Bounds.Y0+1)
+	if mapTiles <= 0 {
+		return 0
+	}
+	cell := int64(t.BlockCells)
+	var covered int64
+	for _, blk := range t.Blocks {
+		if len(blk) != 2 {
+			continue
+		}
+		x0, y0 := int32(blk[0])*int32(cell), int32(blk[1])*int32(cell)
+		ix0, ix1 := max(x0, b.Bounds.X0), min(x0+int32(cell)-1, b.Bounds.X1)
+		iy0, iy1 := max(y0, b.Bounds.Y0), min(y0+int32(cell)-1, b.Bounds.Y1)
+		if ix1 < ix0 || iy1 < iy0 {
+			continue
+		}
+		covered += int64(ix1-ix0+1) * int64(iy1-iy0+1)
+	}
+	return float64(covered) / float64(mapTiles) * 100
+}
+
 // MapBindingTable 是 data/yaml/map_bindings.yaml 的載入結果。
 type MapBindingTable struct {
 	MappingVersion int
@@ -236,17 +367,19 @@ func LoadMapBindings(path string) (*MapBindingTable, error) {
 	return table, nil
 }
 
-// add 把一筆綁定加進表格與索引（首次出現者為準）。
+// add 把一筆綁定加進表格與索引。
+// 同一張內部地圖可以有多個版本（版本歷史）：索引位（ByInternalMap / ByPipiMap）以
+// binding_version 最大者為準，所以新版綁定自然取代舊版，舊版仍在 Bindings 裡供回退切片。
 func (t *MapBindingTable) add(b *MapBinding) {
 	if b == nil {
 		return
 	}
 	t.Bindings = append(t.Bindings, b)
-	if _, dup := t.byInternal[b.InternalMapID]; !dup {
+	if prev, dup := t.byInternal[b.InternalMapID]; !dup || b.BindingVersion > prev.BindingVersion {
 		t.byInternal[b.InternalMapID] = b
 	}
 	if b.PipiMapID != "" {
-		if _, dup := t.byPipi[b.PipiMapID]; !dup {
+		if prev, dup := t.byPipi[b.PipiMapID]; !dup || b.BindingVersion > prev.BindingVersion {
 			t.byPipi[b.PipiMapID] = b
 		}
 	}
@@ -258,8 +391,8 @@ func (t *MapBindingTable) add(b *MapBinding) {
 }
 
 // UpToVersion 回傳只保留 binding_version <= v 的綁定表，用於按版本回退：
-// v=1 只剩既有基準（例：2005），fallback 試點綁定整批消失，就回到 Whale 原生呈現。
-// v<=0 表示不限制，回傳原表。
+// v=1 只剩既有基準（例：2005）；v=2 回到 3 張試點圖的 Classic fallback 呈現；
+// v<=0 表示不限制，回傳原表。切片後索引重新結算（同一張圖取版本最高者）。
 func (t *MapBindingTable) UpToVersion(v int) *MapBindingTable {
 	if v <= 0 {
 		return t
@@ -279,8 +412,11 @@ func (t *MapBindingTable) UpToVersion(v int) *MapBindingTable {
 	return out
 }
 
-// Count 回傳綁定筆數。
+// Count 回傳表格裡的綁定筆數（含被新版取代的舊版綁定，即版本歷史全長）。
 func (t *MapBindingTable) Count() int { return len(t.Bindings) }
+
+// ActiveCount 回傳實際生效的綁定數（每張內部地圖只有版本最高的一筆）。
+func (t *MapBindingTable) ActiveCount() int { return len(t.byInternal) }
 
 // ByInternalMap 以 Whale 內部地圖 ID 找綁定。
 func (t *MapBindingTable) ByInternalMap(mapID int16) *MapBinding { return t.byInternal[mapID] }
@@ -323,9 +459,14 @@ func (t *MapBindingTable) Validate(maps *MapDataTable) []BindingProblem {
 		add(nil, "invalid_mapping_version", fmt.Sprintf("mapping_version=%d", t.MappingVersion))
 	}
 
-	seenInternal := map[int16]string{}
-	seenPipi := map[string]string{}
 	seenID := map[string]bool{}
+	// 重複只在「同一張圖、同一個 binding_version」時才算矛盾；不同版本是版本歷史（新取代舊）。
+	type mapVersionKey struct {
+		mapID   int16
+		version int
+	}
+	seenInternal := map[mapVersionKey]string{}
+	seenPipi := map[string]int{}
 
 	for _, b := range t.Bindings {
 		if b == nil {
@@ -340,12 +481,14 @@ func (t *MapBindingTable) Validate(maps *MapDataTable) []BindingProblem {
 		seenID[b.BindingID] = true
 
 		switch b.Status {
-		case BindingStatusCandidate, BindingStatusVerified, BindingStatusBlocked, BindingStatusFallbackCandidate:
+		case BindingStatusCandidate, BindingStatusVerified, BindingStatusBlocked,
+			BindingStatusFallbackCandidate, BindingStatusPilotImportCandidate:
 		default:
 			add(b, "unknown_status", b.Status)
 		}
 		switch b.SourceKind {
-		case BindingSourcePipiImage, BindingSourceClassicArt, BindingSourceLegacyLocalFallback:
+		case BindingSourcePipiImage, BindingSourceClassicArt, BindingSourceLegacyLocalFallback,
+			BindingSourcePipiNativeTerrain:
 		default:
 			add(b, "unknown_source_kind", b.SourceKind)
 		}
@@ -372,6 +515,30 @@ func (t *MapBindingTable) Validate(maps *MapDataTable) []BindingProblem {
 		if b.Status == BindingStatusFallbackCandidate && b.PipiMapID != "" {
 			add(b, "fallback_with_pipi_id", b.PipiMapID)
 		}
+		switch b.PortalsSource {
+		case "", PortalsSourceWhaleFallback:
+		default:
+			add(b, "unknown_portals_source", b.PortalsSource)
+		}
+		switch b.NpcPosSource {
+		case "", NpcPosSourceWhaleSpawnList:
+		default:
+			add(b, "unknown_npc_pos_source", b.NpcPosSource)
+		}
+		// pipi 原生地形試點（mapping_version 3）：status/source_kind/pipi_map_id 必須一致。
+		pilot := b.Status == BindingStatusPilotImportCandidate || b.SourceKind == BindingSourcePipiNativeTerrain
+		if b.Status == BindingStatusPilotImportCandidate && b.PipiMapID == "" {
+			add(b, "pilot_without_pipi_id", "status=pilot_import_candidate 需 pipi_map_id")
+		}
+		if b.SourceKind == BindingSourcePipiNativeTerrain && b.Status != BindingStatusPilotImportCandidate {
+			add(b, "pipi_terrain_status_mismatch", b.Status)
+		}
+		if b.Status == BindingStatusPilotImportCandidate && b.SourceKind != BindingSourcePipiNativeTerrain {
+			add(b, "pilot_source_kind_mismatch", b.SourceKind)
+		}
+		if pilot {
+			validatePilotTerrain(b, add)
+		}
 		if b.SourceImage != nil {
 			if b.SourceImage.Path == "" || b.SourceImage.NaturalWidth <= 0 || b.SourceImage.NaturalHeight <= 0 {
 				add(b, "invalid_source_image", fmt.Sprintf("path=%q %dx%d",
@@ -387,16 +554,17 @@ func (t *MapBindingTable) Validate(maps *MapDataTable) []BindingProblem {
 		}
 
 		// 內部地圖必須存在，且 bounds 必須與 map_list.yaml 完全一致（綁定不得改圖尺寸）。
-		if prev, dup := seenInternal[b.InternalMapID]; dup {
-			add(b, "duplicate_internal_map", fmt.Sprintf("map_id=%d 已由 %s 綁定", b.InternalMapID, prev))
+		key := mapVersionKey{mapID: b.InternalMapID, version: b.BindingVersion}
+		if prev, dup := seenInternal[key]; dup {
+			add(b, "duplicate_internal_map", fmt.Sprintf("map_id=%d v%d 已由 %s 綁定", b.InternalMapID, b.BindingVersion, prev))
 		} else {
-			seenInternal[b.InternalMapID] = b.BindingID
+			seenInternal[key] = b.BindingID
 		}
 		if b.PipiMapID != "" {
-			if prev, dup := seenPipi[b.PipiMapID]; dup {
-				add(b, "duplicate_pipi_map", fmt.Sprintf("pipi_map_id=%s 已由 %s 綁定", b.PipiMapID, prev))
-			} else {
-				seenPipi[b.PipiMapID] = b.BindingID
+			if prev, dup := seenPipi[b.PipiMapID]; dup && prev == b.BindingVersion {
+				add(b, "duplicate_pipi_map", fmt.Sprintf("pipi_map_id=%s v%d 重複", b.PipiMapID, b.BindingVersion))
+			} else if !dup || b.BindingVersion > prev {
+				seenPipi[b.PipiMapID] = b.BindingVersion
 			}
 		}
 
@@ -450,4 +618,87 @@ func (t *MapBindingTable) Validate(maps *MapDataTable) []BindingProblem {
 		}
 	}
 	return problems
+}
+
+// validatePilotTerrain 驗 pipi 原生地形試點（mapping_version 3）的結構性宣告：
+// 欄位必須齊全、投影常數不得拉伸、block/格網必須與 bounds 一致、spawn 必須站在有地形、
+// 授權状態必須明說只做本機研究（不進 Git、不商用）。
+func validatePilotTerrain(b *MapBinding, add func(*MapBinding, string, string)) {
+	if b.SourceImage != nil {
+		// source_image 是 fallback 的 Classic 逐區圖；同一筆不能再拿它當皮皮原生地形。
+		add(b, "pilot_with_source_image", b.SourceImage.Path)
+	}
+	if b.CameraClamp != BindingCameraMapBounds {
+		add(b, "pilot_camera_clamp_required", b.CameraClamp)
+	}
+	if b.PortalsSource != PortalsSourceWhaleFallback {
+		add(b, "pilot_portals_source_required", fmt.Sprintf("portals_source=%q", b.PortalsSource))
+	}
+	if b.NpcPosSource != NpcPosSourceWhaleSpawnList {
+		add(b, "pilot_npc_source_required", fmt.Sprintf("npc_pos_source=%q", b.NpcPosSource))
+	}
+	t := b.PipiTerrain
+	if t == nil {
+		add(b, "pipi_terrain_missing", "source_kind=pipi_public_native_terrain_v341 需要 pipi_terrain")
+		return
+	}
+	if t.Projection != PipiTerrainProjectionIsometric {
+		add(b, "invalid_pipi_projection", t.Projection)
+	}
+	if t.TileSize <= 0 || float64(t.TileSize) != b.Grid.TilePx {
+		add(b, "invalid_pipi_tile_size", fmt.Sprintf("tile_size=%d grid.tile_px=%v", t.TileSize, b.Grid.TilePx))
+	}
+	// 等距格 = 2 個 sprite 寬、 1 個 sprite 高；不符合就是宣告了另一種（拉伸）投影。
+	if t.CellW != 2*t.TileSize || t.CellH != t.TileSize {
+		add(b, "invalid_pipi_cell_size", fmt.Sprintf("cell %dx%d tile_size=%d", t.CellW, t.CellH, t.TileSize))
+	}
+	if t.BlockCells != 64 {
+		add(b, "invalid_pipi_block_cells", fmt.Sprintf("block_cells=%d", t.BlockCells))
+	}
+	if t.AssetBase == "" {
+		add(b, "invalid_pipi_asset_base", "asset_base 不可為空（本機 untracked 目錄）")
+	}
+	if t.Revision == "" {
+		add(b, "invalid_pipi_revision", "revision 不可為空（manifest revision）")
+	}
+	if t.License != PipiTerrainLicenseResearchOnly {
+		add(b, "invalid_pipi_license", fmt.Sprintf("license=%q", t.License))
+	}
+	if t.TilesetCount <= 0 {
+		add(b, "invalid_pipi_tileset_count", fmt.Sprintf("tileset_count=%d", t.TilesetCount))
+	}
+	switch t.EdgesCheck {
+	case PipiEdgesIdentical, PipiEdgesIdenticalExceptCheck:
+	default:
+		add(b, "invalid_pipi_edges_check", t.EdgesCheck)
+	}
+	// 格網必須與 bounds 一致（map.json 的 x0..y1 就是 Whale bounds）。
+	w := int(b.Bounds.X1-b.Bounds.X0) + 1
+	h := int(b.Bounds.Y1-b.Bounds.Y0) + 1
+	if len(t.GridCells) != 2 || t.GridCells[0] != w || t.GridCells[1] != h {
+		add(b, "pipi_grid_cells_mismatch", fmt.Sprintf("grid_cells=%v bounds=%dx%d", t.GridCells, w, h))
+	}
+	if len(t.Blocks) == 0 {
+		add(b, "missing_pipi_blocks", "blocks 不可為空")
+	} else {
+		for i, blk := range t.Blocks {
+			if len(blk) != 2 {
+				add(b, "invalid_pipi_block", fmt.Sprintf("blocks[%d]=%v", i, blk))
+			}
+		}
+		if rect, ok := b.TerrainRect(); ok {
+			if rect.X0 < b.Bounds.X0 || rect.X1 > b.Bounds.X1 || rect.Y0 < b.Bounds.Y0 || rect.Y1 > b.Bounds.Y1 {
+				add(b, "terrain_outside_map", fmt.Sprintf("terrain %d..%d/%d..%d", rect.X0, rect.X1, rect.Y0, rect.Y1))
+			}
+			if !b.HasTerrainBlock(b.Spawn.X, b.Spawn.Y) {
+				add(b, "spawn_outside_terrain", fmt.Sprintf("spawn %d,%d", b.Spawn.X, b.Spawn.Y))
+			}
+		}
+	}
+	if t.Zone == "" {
+		add(b, "invalid_pipi_zone", "zone 不可為空（manifest zones 區名）")
+	}
+	if !b.Bounds.Contains(t.ZoneSpawn.X, t.ZoneSpawn.Y) {
+		add(b, "pipi_zone_spawn_out_of_bounds", fmt.Sprintf("zone_spawn %d,%d", t.ZoneSpawn.X, t.ZoneSpawn.Y))
+	}
 }

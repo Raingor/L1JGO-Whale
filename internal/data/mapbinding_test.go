@@ -259,8 +259,10 @@ func TestValidateMapBindingAgainstMapData(t *testing.T) {
 	})
 
 	t.Run("duplicate internal map is reported", func(t *testing.T) {
+		// 同一張圖、同一個 binding_version 的兩筆綁定互相矛盾 → 必須回報。
+		// （不同 binding_version 是版本歷史，不算重複，見 TestVersionSupersede。）
 		dup := bindingYAML("") + `  - binding_id: b-900-2
-    binding_version: 2
+    binding_version: 1
     status: candidate
     source_kind: pipi_map_image
     pipi_map_id: 'p-900b'
@@ -440,7 +442,7 @@ bindings:
 	})
 }
 
-// 回退：只載入到某個 binding_version，fallback 試點就整批消失。
+// 回退：只載入到某個 binding_version，就可以回到上一版呈現（v3 皮皮原生地形 → v2 Classic fallback → v1 2005）。
 func TestUpToVersionRollbackDropsFallbackBindings(t *testing.T) {
 	yamlDir := filepath.Join("..", "..", "data", "yaml")
 	table, err := LoadMapBindings(filepath.Join(yamlDir, "map_bindings.yaml"))
@@ -448,8 +450,11 @@ func TestUpToVersionRollbackDropsFallbackBindings(t *testing.T) {
 		t.Fatalf("LoadMapBindings(出貨檔) error = %v", err)
 	}
 	full := table.Count()
-	if full < 4 {
-		t.Fatalf("出貨綁定應含 2005 基準 + 3 筆 fallback 試點，實際 %d 筆", full)
+	if full < 7 {
+		t.Fatalf("出貨綁定應含 2005 基準 + 3 筆 v2 fallback + 3 筆 v3 皮皮原生地形，實際 %d 筆", full)
+	}
+	if table.ActiveCount() != 4 {
+		t.Fatalf("實際生效的綁定應為 4 筆（2005 + 53/63/72 最高版），得到 %d", table.ActiveCount())
 	}
 	rolled := table.UpToVersion(1)
 	if rolled.ByInternalMap(2005) == nil {
@@ -461,26 +466,66 @@ func TestUpToVersionRollbackDropsFallbackBindings(t *testing.T) {
 		}
 	}
 	if rolled.Count() >= full {
-		t.Fatalf("UpToVersion(1) 應濾掉 fallback 綁定：%d → %d", full, rolled.Count())
+		t.Fatalf("UpToVersion(1) 應濾掉試點綁定：%d → %d", full, rolled.Count())
 	}
 	if got := table.UpToVersion(0); got.Count() != full {
 		t.Fatalf("UpToVersion(0) 應不限制（%d），得到 %d", full, got.Count())
 	}
-	if got := table.UpToVersion(2); got.Count() != full {
-		t.Fatalf("UpToVersion(2) 應保留全部（%d），得到 %d", full, got.Count())
+	// v2 切片：回到 Classic fallback 呈現，pipi_map_id 仍為空（CHECK）。
+	v2 := table.UpToVersion(2)
+	if v2.Count() != 4 || v2.ActiveCount() != 4 {
+		t.Fatalf("UpToVersion(2) 應只剩 2005 + 3 筆 v2 fallback（4/4），得到 %d/%d", v2.Count(), v2.ActiveCount())
+	}
+	for _, id := range []int16{53, 63, 72} {
+		b := v2.ByInternalMap(id)
+		if b == nil || b.BindingVersion != 2 || b.Status != BindingStatusFallbackCandidate || b.PipiMapID != "" {
+			t.Fatalf("UpToVersion(2) 的 map %d 應回到 v2 fallback（pipi_map_id 空），實際 %+v", id, b)
+		}
+	}
+	// 完整表（v3）：三張圖的生效綁定是皮皮原生地形，回退點指回同圖 v2 fallback。
+	if got := table.UpToVersion(3); got.Count() != full || got.ActiveCount() != 4 {
+		t.Fatalf("UpToVersion(3) 應保留全部（%d），得到 %d/%d", full, got.Count(), got.ActiveCount())
 	}
 }
 
-// 出貨的 3 筆 fallback 試點：改的是「呈現」，不是 Whale 權威（bounds/spawn/portal 逐項對真實資料）。
-func TestShippedFallbackBindingsCoverPilotMaps(t *testing.T) {
+// 版本取代：同一張圖可以有 v1/v2/v3 多筆；索引取最高版，舊版留在檔案裡當回退點。
+func TestVersionSupersedeKeepsRollbackTargets(t *testing.T) {
 	yamlDir := filepath.Join("..", "..", "data", "yaml")
 	table, err := LoadMapBindings(filepath.Join(yamlDir, "map_bindings.yaml"))
 	if err != nil {
 		t.Fatalf("LoadMapBindings(出貨檔) error = %v", err)
 	}
-	if table.MappingVersion != 2 {
-		t.Fatalf("mapping_version = %d，應為 2", table.MappingVersion)
+	for _, id := range []int16{53, 63, 72} {
+		b := table.ByInternalMap(id)
+		if b == nil || b.BindingVersion != 3 {
+			t.Fatalf("map %d 的生效綁定應為 binding_version 3，得到 %+v", id, b)
+		}
+		prev := table.ByID(b.RollbackRef)
+		if prev == nil {
+			t.Fatalf("map %d 的 rollback_ref %q 找不到對應綁定", id, b.RollbackRef)
+		}
+		if prev.InternalMapID != id || prev.BindingVersion != 2 || prev.Status != BindingStatusFallbackCandidate {
+			t.Fatalf("map %d 的回退點應為同圖 v2 fallback，實際 map %d v%d %s",
+				id, prev.InternalMapID, prev.BindingVersion, prev.Status)
+		}
+		if prev.PipiMapID != "" {
+			t.Fatalf("回退點 %s 是 fallback 綁定，pipi_map_id 必須留空", prev.BindingID)
+		}
 	}
+}
+
+// 出貨的 3 筆 fallback 試點（mapping_version 2）：改的是「呈現」，不是 Whale 權威。
+// v3 上線後 v2 仍是回退點，所以這裡用 UpToVersion(2) 驗 v2 切片本身。
+func TestShippedFallbackBindingsCoverPilotMaps(t *testing.T) {
+	yamlDir := filepath.Join("..", "..", "data", "yaml")
+	full, err := LoadMapBindings(filepath.Join(yamlDir, "map_bindings.yaml"))
+	if err != nil {
+		t.Fatalf("LoadMapBindings(出貨檔) error = %v", err)
+	}
+	if full.MappingVersion != 3 {
+		t.Fatalf("mapping_version = %d，應為 3（v3 = 皮皮原生地形試點）", full.MappingVersion)
+	}
+	table := full.UpToVersion(2)
 	maps, err := LoadMapData(filepath.Join(yamlDir, "map_list.yaml"), filepath.Join("..", "..", "map"))
 	if err != nil {
 		t.Fatalf("LoadMapData(真實地圖) error = %v", err)
@@ -547,6 +592,283 @@ func TestShippedFallbackBindingsCoverPilotMaps(t *testing.T) {
 			t.Fatalf("map %d 的 fallback 綁定應為 binding_version 2（可回退到 1）", mapID)
 		}
 	}
+}
+
+// 出貨的 3 筆皮皮公開原生地形試點（mapping_version 3）：pipi_map_id 有值、投影不得拉伸、
+// bounds/grid 與 Whale 完全一致、spawn = 皮皮 zone spawn 且 Whale 可通行。
+func TestShippedPipiTerrainBindingsCoverPilotMaps(t *testing.T) {
+	yamlDir := filepath.Join("..", "..", "data", "yaml")
+	table, err := LoadMapBindings(filepath.Join(yamlDir, "map_bindings.yaml"))
+	if err != nil {
+		t.Fatalf("LoadMapBindings(出貨檔) error = %v", err)
+	}
+	maps, err := LoadMapData(filepath.Join(yamlDir, "map_list.yaml"), filepath.Join("..", "..", "map"))
+	if err != nil {
+		t.Fatalf("LoadMapData(真實地圖) error = %v", err)
+	}
+	type want struct {
+		pipiID     string
+		zone       string
+		spawnX     int32
+		spawnY     int32
+		cells      [2]int
+		blocks     int
+		tilesets   int
+		edges      string
+		coverageLo float64
+		x0, x1     int32
+		y0, y1     int32
+	}
+	cases := map[int16]want{
+		53: {"53", "奇岩地監1樓", 32806, 32734, [2]int{256, 256}, 11, 62, PipiEdgesIdentical, 68.75, 32640, 32895, 32640, 32895},
+		63: {"63", "伊娃王國", 32735, 32799, [2]int{320, 320}, 25, 100, PipiEdgesIdentical, 100, 32576, 32895, 32640, 32959},
+		72: {"72", "水晶洞穴1樓", 32743, 32833, [2]int{192, 128}, 6, 69, PipiEdgesIdenticalExceptCheck, 100, 32704, 32895, 32768, 32895},
+	}
+	for mapID, w := range cases {
+		b := table.ByInternalMap(mapID)
+		if b == nil {
+			t.Fatalf("出貨綁定缺少皮皮原生地形試點 map %d", mapID)
+		}
+		if b.BindingVersion != 3 {
+			t.Fatalf("map %d 生效綁定應為 binding_version 3，得到 %d", mapID, b.BindingVersion)
+		}
+		if b.Status != BindingStatusPilotImportCandidate || b.SourceKind != BindingSourcePipiNativeTerrain {
+			t.Fatalf("map %d 的 status/source_kind = %s/%s，應為 %s/%s", mapID, b.Status, b.SourceKind,
+				BindingStatusPilotImportCandidate, BindingSourcePipiNativeTerrain)
+		}
+		if b.PipiMapID != w.pipiID {
+			t.Fatalf("map %d 的 pipi_map_id = %q，應為 %q（不再 CHECK）", mapID, b.PipiMapID, w.pipiID)
+		}
+		if table.ByPipiMap(w.pipiID) != b {
+			t.Fatalf("ByPipiMap(%s) 應回傳 map %d 的綁定", w.pipiID, mapID)
+		}
+		if b.CameraClamp != BindingCameraMapBounds || b.WalkMaskSource != WalkMaskWhaleTiles {
+			t.Fatalf("map %d 的 camera_clamp/walk_mask_source = %q/%q", mapID, b.CameraClamp, b.WalkMaskSource)
+		}
+		if b.PortalsSource != PortalsSourceWhaleFallback || b.NpcPosSource != NpcPosSourceWhaleSpawnList {
+			t.Fatalf("map %d 的 portals_source/npc_pos_source = %q/%q，應為 Whale 本機 fallback（皮皮 portal/NPC ㏐ CHECK）",
+				mapID, b.PortalsSource, b.NpcPosSource)
+		}
+		if b.SourceImage != nil {
+			t.Fatalf("map %d 的皮皮原生地形綁定不得帶 source_image（那是 v2 fallback 的圖）", mapID)
+		}
+		terr := b.PipiTerrain
+		if terr == nil {
+			t.Fatalf("map %d 缺 pipi_terrain", mapID)
+		}
+		if terr.Projection != PipiTerrainProjectionIsometric || terr.TileSize != 24 ||
+			terr.CellW != 48 || terr.CellH != 24 || terr.BlockCells != 64 {
+			t.Fatalf("map %d 的投影常數不符：%+v", mapID, terr)
+		}
+		if terr.AssetBase != "research/pipi-native-terrain-v341/" || terr.Revision != "3.4.341" {
+			t.Fatalf("map %d 的 asset_base/revision = %q/%q", mapID, terr.AssetBase, terr.Revision)
+		}
+		if terr.License != PipiTerrainLicenseResearchOnly {
+			t.Fatalf("map %d 的授權標註 = %q，應為 %s（只本機研究、不進 Git）", mapID, terr.License, PipiTerrainLicenseResearchOnly)
+		}
+		if terr.Zone != w.zone {
+			t.Fatalf("map %d 的 zone = %q，應為 %q", mapID, terr.Zone, w.zone)
+		}
+		if terr.ZoneSpawn.X != w.spawnX || terr.ZoneSpawn.Y != w.spawnY {
+			t.Fatalf("map %d 的 zone_spawn = %d,%d，應為 %d,%d", mapID, terr.ZoneSpawn.X, terr.ZoneSpawn.Y, w.spawnX, w.spawnY)
+		}
+		// spawn 新基準 = 皮皮 zone spawn（非 Whale portal 進圖點）。
+		if b.Spawn.X != w.spawnX || b.Spawn.Y != w.spawnY {
+			t.Fatalf("map %d 的 spawn = %d,%d，應為皮皮 zone spawn %d,%d", mapID, b.Spawn.X, b.Spawn.Y, w.spawnX, w.spawnY)
+		}
+		if !maps.IsPassablePoint(mapID, b.Spawn.X, b.Spawn.Y) {
+			t.Fatalf("map %d 的皮皮 zone spawn %d,%d 在 Whale 格網不可通行", mapID, b.Spawn.X, b.Spawn.Y)
+		}
+		if !b.HasTerrainBlock(b.Spawn.X, b.Spawn.Y) {
+			t.Fatalf("map %d 的 spawn 不在任何 pipi block 内（沒地形）", mapID)
+		}
+		if len(terr.GridCells) != 2 || terr.GridCells[0] != w.cells[0] || terr.GridCells[1] != w.cells[1] {
+			t.Fatalf("map %d 的 grid_cells = %v，應為 %v", mapID, terr.GridCells, w.cells)
+		}
+		if len(terr.Blocks) != w.blocks {
+			t.Fatalf("map %d 的 block 數 = %d，應為 %d", mapID, len(terr.Blocks), w.blocks)
+		}
+		if terr.TilesetCount != w.tilesets {
+			t.Fatalf("map %d 的 tileset_count = %d，應為 %d", mapID, terr.TilesetCount, w.tilesets)
+		}
+		if terr.EdgesCheck != w.edges {
+			t.Fatalf("map %d 的 edges_check = %q，應為 %q", mapID, terr.EdgesCheck, w.edges)
+		}
+		// bounds 必須與 map.json（= map_list）完全一致。
+		if b.Bounds.X0 != w.x0 || b.Bounds.X1 != w.x1 || b.Bounds.Y0 != w.y0 || b.Bounds.Y1 != w.y1 {
+			t.Fatalf("map %d 的 bounds = %+v，應為 %d..%d/%d..%d", mapID, b.Bounds, w.x0, w.x1, w.y0, w.y1)
+		}
+		if pct := b.TerrainCoveragePercent(); pct < w.coverageLo || pct > w.coverageLo+0.01 {
+			t.Fatalf("map %d 的 block 覆蓋率 = %.2f%%，應為 %.2f%%", mapID, pct, w.coverageLo)
+		}
+		if len(b.Portals) == 0 {
+			t.Fatalf("map %d 應有 Whale portal_list 的門/出口（本機 fallback）", mapID)
+		}
+		if b.RollbackRef != "b-"+w.pipiID+"-legacy-fallback-0002" {
+			t.Fatalf("map %d 的 rollback_ref = %q，應指回 v2 fallback", mapID, b.RollbackRef)
+		}
+	}
+}
+
+// pilotMapTable 建一個 64x64 的測試地圖（剛好一個 pipi block）：全格可通行。
+// map 902 bounds 896..959 x 4096..4159 = block (14, 64) 的範圍。
+func pilotMapTable(t *testing.T) *MapDataTable {
+	t.Helper()
+	dir := t.TempDir()
+	yamlPath := writeTempFile(t, dir, "map_list.yaml", `maps:
+  - map_id: 902
+    name: pilotmap
+    start_x: 896
+    end_x: 959
+    start_y: 4096
+    end_y: 4159
+`)
+	row := strings.TrimSuffix(strings.Repeat("3,", 64), ",")
+	writeTempFile(t, filepath.Join(dir, "maps"), "902.txt", strings.TrimSuffix(strings.Repeat(row+"\n", 64), "\n"))
+	maps, err := LoadMapData(yamlPath, filepath.Join(dir, "maps"))
+	if err != nil {
+		t.Fatalf("LoadMapData() error = %v", err)
+	}
+	return maps
+}
+
+// 皮皮原生地形綁定的結構約束：缺 pipi_map_id、投影變形、授權不明、带 fallback 圖都不能過。
+func TestValidatePipiTerrainBindingRules(t *testing.T) {
+	maps := pilotMapTable(t)
+	pilot := func(overrides string) string {
+		return `mapping_version: 3
+bindings:
+  - binding_id: b-902-pipi
+    binding_version: 3
+    status: pilot_import_candidate
+    source_kind: pipi_public_native_terrain_v341
+    pipi_map_id: 'p902'
+    internal_map_id: 902
+    grid: {tile_px: 24, pixel_origin_x: 0, pixel_origin_y: 0, origin_world_x: 896, origin_world_y: 4096}
+    pipi_terrain:
+      asset_base: research/pipi-native-terrain-v341/
+      revision: '3.4.341'
+      projection: isometric
+      tile_size: 24
+      cell_w: 48
+      cell_h: 24
+      block_cells: 64
+      grid_cells: [64, 64]
+      blocks: [[14, 64]]
+      tileset_count: 1
+      edges_check: identical
+      zone: 測試區
+      zone_spawn: {x: 900, y: 4100}
+      license: research_only_no_commercial_no_git
+    bounds: {x0: 896, x1: 959, y0: 4096, y1: 4159}
+    bounds_verified: true
+    camera_clamp: map_bounds
+    walk_mask_source: whale_tiles
+    portals_source: whale_local_fallback
+    npc_pos_source: whale_spawn_list
+    spawn: {x: 900, y: 4100, heading: 0}
+    portals: []
+    persistence_impact: none
+    rollback_ref: whale_native_tiles
+    evidence: test
+` + overrides
+	}
+	load := func(t *testing.T, body string) *MapBindingTable {
+		t.Helper()
+		table, err := LoadMapBindings(writeTempFile(t, t.TempDir(), "map_bindings.yaml", body))
+		if err != nil {
+			t.Fatalf("LoadMapBindings() error = %v", err)
+		}
+		return table
+	}
+
+	t.Run("clean pipi terrain binding passes", func(t *testing.T) {
+		if problems := load(t, pilot("")).Validate(maps); len(problems) != 0 {
+			t.Fatalf("預期無問題，得到 %v", problems)
+		}
+	})
+
+	t.Run("pilot must declare a pipi map id", func(t *testing.T) {
+		body := strings.Replace(pilot(""), "pipi_map_id: 'p902'", "pipi_map_id: ''", 1)
+		if problems := load(t, body).Validate(maps); !hasCode(problems, "pilot_without_pipi_id") {
+			t.Fatalf("status=pilot_import_candidate 但 pipi_map_id 空應回報 pilot_without_pipi_id：%v", problems)
+		}
+	})
+
+	t.Run("pipi terrain must not be stretched", func(t *testing.T) {
+		body := strings.Replace(pilot(""), "      cell_h: 24", "      cell_h: 36", 1)
+		if problems := load(t, body).Validate(maps); !hasCode(problems, "invalid_pipi_cell_size") {
+			t.Fatalf("cell 高度與 tile_size 不同比例應回報 invalid_pipi_cell_size：%v", problems)
+		}
+		body = strings.Replace(pilot(""), "      tile_size: 24", "      tile_size: 16", 1)
+		if problems := load(t, body).Validate(maps); !hasCode(problems, "invalid_pipi_tile_size") {
+			t.Fatalf("tile_size 與 grid.tile_px 不一致應回報 invalid_pipi_tile_size：%v", problems)
+		}
+	})
+
+	t.Run("terrain must be declared and match the map grid", func(t *testing.T) {
+		body := strings.Replace(pilot(""), "      grid_cells: [64, 64]", "      grid_cells: [128, 64]", 1)
+		if problems := load(t, body).Validate(maps); !hasCode(problems, "pipi_grid_cells_mismatch") {
+			t.Fatalf("grid_cells 與 bounds 不一致應回報 pipi_grid_cells_mismatch：%v", problems)
+		}
+		body = strings.Replace(pilot(""), "      blocks: [[14, 64]]", "      blocks: []", 1)
+		if problems := load(t, body).Validate(maps); !hasCode(problems, "missing_pipi_blocks") {
+			t.Fatalf("沒有 block 應回報 missing_pipi_blocks：%v", problems)
+		}
+		body = strings.Replace(pilot(""), "      blocks: [[14, 64]]", "      blocks: [[0, 0]]", 1)
+		problems := load(t, body).Validate(maps)
+		if !hasCode(problems, "terrain_outside_map") || !hasCode(problems, "spawn_outside_terrain") {
+			t.Fatalf("block 落在地圖外/沒地形又站 spawn 應回報 terrain_outside_map + spawn_outside_terrain：%v", problems)
+		}
+		body = strings.Replace(pilot(""), "      blocks: [[14, 64]]", "      blocks: [[14], [14, 64]]", 1)
+		if problems := load(t, body).Validate(maps); !hasCode(problems, "invalid_pipi_block") {
+			t.Fatalf("block 不是 [bx,by] 應回報 invalid_pipi_block：%v", problems)
+		}
+	})
+
+	t.Run("license and source declarations must be explicit", func(t *testing.T) {
+		body := strings.Replace(pilot(""), "      license: research_only_no_commercial_no_git", "      license: commercial_ok", 1)
+		if problems := load(t, body).Validate(maps); !hasCode(problems, "invalid_pipi_license") {
+			t.Fatalf("授權標註不明應回報 invalid_pipi_license：%v", problems)
+		}
+		body = strings.Replace(pilot(""), "    portals_source: whale_local_fallback\n", "", 1)
+		if problems := load(t, body).Validate(maps); !hasCode(problems, "pilot_portals_source_required") {
+			t.Fatalf("未宣告 portals_source 應回報 pilot_portals_source_required：%v", problems)
+		}
+		body = strings.Replace(pilot(""), "    npc_pos_source: whale_spawn_list\n", "", 1)
+		if problems := load(t, body).Validate(maps); !hasCode(problems, "pilot_npc_source_required") {
+			t.Fatalf("未宣告 npc_pos_source 應回報 pilot_npc_source_required：%v", problems)
+		}
+	})
+
+	t.Run("fallback scene image must not ride along with pipi terrain", func(t *testing.T) {
+		body := strings.Replace(pilot(""), "    bounds: {x0: 896, x1: 959, y0: 4096, y1: 4159}",
+			"    source_image: {path: assets/x.jpg, natural_width: 48, natural_height: 48}\n    bounds: {x0: 896, x1: 959, y0: 4096, y1: 4159}", 1)
+		if problems := load(t, body).Validate(maps); !hasCode(problems, "pilot_with_source_image") {
+			t.Fatalf("皮皮原生地形帶 Classic 場景圖應回報 pilot_with_source_image：%v", problems)
+		}
+	})
+
+	t.Run("missing terrain block is reported", func(t *testing.T) {
+		body := strings.Replace(pilot(""), "    pipi_terrain:\n", "", 1)
+		body = strings.Replace(body, "      asset_base: research/pipi-native-terrain-v341/\n", "", 1)
+		body = strings.Replace(body, "      revision: '3.4.341'\n", "", 1)
+		body = strings.Replace(body, "      projection: isometric\n", "", 1)
+		body = strings.Replace(body, "      tile_size: 24\n", "", 1)
+		body = strings.Replace(body, "      cell_w: 48\n", "", 1)
+		body = strings.Replace(body, "      cell_h: 24\n", "", 1)
+		body = strings.Replace(body, "      block_cells: 64\n", "", 1)
+		body = strings.Replace(body, "      grid_cells: [64, 64]\n", "", 1)
+		body = strings.Replace(body, "      blocks: [[14, 64]]\n", "", 1)
+		body = strings.Replace(body, "      tileset_count: 1\n", "", 1)
+		body = strings.Replace(body, "      edges_check: identical\n", "", 1)
+		body = strings.Replace(body, "      zone: 測試區\n", "", 1)
+		body = strings.Replace(body, "      zone_spawn: {x: 900, y: 4100}\n", "", 1)
+		body = strings.Replace(body, "      license: research_only_no_commercial_no_git\n", "", 1)
+		if problems := load(t, body).Validate(maps); !hasCode(problems, "pipi_terrain_missing") {
+			t.Fatalf("缺 pipi_terrain 應回報 pipi_terrain_missing：%v", problems)
+		}
+	})
 }
 
 func hasCode(problems []BindingProblem, code string) bool {

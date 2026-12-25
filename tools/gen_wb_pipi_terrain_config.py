@@ -1,0 +1,234 @@
+#!/usr/bin/env python3
+"""產生前端皮皮原生地形設定（idle-lineage-class-3/js/46-wb-pipi-terrain-config.js）。
+
+單一真實來源是 L1JGO-Whale 自己的資料：
+  * data/yaml/map_bindings.yaml  → status=pilot_import_candidate / source_kind=pipi_public_native_terrain_v341
+                                   的綁定（mapping_version 3）：bounds、blocks、投影常數、asset_base、
+                                   zone/zone_spawn、授權標註、portal（Whale 本機 fallback）
+  * data/yaml/map_list.yaml      → 地圖名稱與 bounds（權威，綁定不得與其不一致）
+
+產出只含綁定數值（誰也不含）：不含任何皮皮圖檔、block JSON、tiles webp。
+原始素材在本機 untracked 目錄（asset_base），由前端在瀏覽器裡自己讀 map.json / block JSON / tiles。
+
+用法：
+  python3 tools/gen_wb_pipi_terrain_config.py                      # 寫出檔案
+  python3 tools/gen_wb_pipi_terrain_config.py --check              # 只比對（不一致 exit 1）
+  python3 tools/gen_wb_pipi_terrain_config.py --assets-root DIR    # 額外核對本機素材與綁定一致
+"""
+
+import argparse
+import hashlib
+import json
+import os
+import sys
+
+import yaml
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+REPO = os.path.dirname(HERE)
+DEFAULT_FRONTEND = os.path.join(os.path.dirname(REPO), "idle-lineage-class-3")
+OUT_REL = os.path.join("js", "46-wb-pipi-terrain-config.js")
+
+PILOT_STATUS = "pilot_import_candidate"
+PILOT_SOURCE = "pipi_public_native_terrain_v341"
+
+
+def block_key(bx, by):
+    """block.json 檔名：pad4hex(bx+0x7e00) + pad4hex(by+0x7e00)（A2 COLLECT2-REPORT §4.1）。"""
+    return "%04x%04x" % (bx + 0x7E00, by + 0x7E00)
+
+
+def map_entry(binding, map_name):
+    t = binding["pipi_terrain"]
+    b = binding["bounds"]
+    return {
+        "bindingId": binding["binding_id"],
+        "bindingVersion": int(binding["binding_version"]),
+        "status": binding["status"],
+        "sourceType": binding["source_kind"],
+        "pipiMapId": str(binding["pipi_map_id"]),
+        "name": map_name,
+        "zone": t["zone"],
+        "zoneSpawn": {"x": int(t["zone_spawn"]["x"]), "y": int(t["zone_spawn"]["y"])},
+        "bounds": {k: int(b[k]) for k in ("x0", "x1", "y0", "y1")},
+        "cells": [int(t["grid_cells"][0]), int(t["grid_cells"][1])],
+        "blocks": [[int(p[0]), int(p[1])] for p in t["blocks"]],
+        "blockCells": int(t["block_cells"]),
+        "projection": t["projection"],
+        "tileSize": int(t["tile_size"]),
+        "cellPx": [int(t["cell_w"]), int(t["cell_h"])],
+        "assetBase": t["asset_base"],
+        "revision": str(t["revision"]),
+        "tilesets": int(t["tileset_count"]),
+        "edgesCheck": t["edges_check"],
+        "cameraClamp": binding["camera_clamp"],
+        "walkMaskSource": binding["walk_mask_source"],
+        "portalsSource": binding["portals_source"],
+        "npcPosSource": binding["npc_pos_source"],
+        "license": t["license"],
+        "spawn": {
+            "x": int(binding["spawn"]["x"]),
+            "y": int(binding["spawn"]["y"]),
+            "heading": int(binding["spawn"]["heading"]),
+        },
+        "portals": [
+            {
+                "kind": p["kind"],
+                "x": int(p["src_x"]),
+                "y": int(p["src_y"]),
+                "dstMapId": int(p["dst_map_id"]),
+                "dstX": int(p["dst_x"]),
+                "dstY": int(p["dst_y"]),
+            }
+            for p in (binding.get("portals") or [])
+        ],
+        "rollbackRef": binding["rollback_ref"],
+    }
+
+
+def build(frontend_root):
+    bindings_doc = yaml.safe_load(open(os.path.join(REPO, "data", "yaml", "map_bindings.yaml"), encoding="utf-8"))
+    maps_doc = yaml.safe_load(open(os.path.join(REPO, "data", "yaml", "map_list.yaml"), encoding="utf-8"))
+    map_names = {int(m["map_id"]): m["name"] for m in maps_doc["maps"]}
+
+    pilots = {}
+    for b in bindings_doc["bindings"]:
+        if b.get("status") != PILOT_STATUS or b.get("source_kind") != PILOT_SOURCE:
+            continue
+        map_id = int(b["internal_map_id"])
+        if not b["pipi_map_id"]:
+            raise ValueError(f"map {map_id}: pilot_import_candidate 必須有 pipi_map_id")
+        if map_id in pilots and int(pilots[map_id]["binding_version"]) >= int(b["binding_version"]):
+            continue
+        pilots[map_id] = b
+    if not pilots:
+        raise ValueError("map_bindings.yaml 裡沒有任何皮皮原生地形試點綁定")
+
+    entries = {}
+    for map_id in sorted(pilots):
+        b = pilots[map_id]
+        e = map_entry(b, map_names[map_id])
+        # 投影常數不得被改成「可拉伸」的形狀。
+        if e["projection"] != "isometric" or e["cellPx"] != [2 * e["tileSize"], e["tileSize"]]:
+            raise ValueError(f"map {map_id}: 投影常數不符（{e['projection']} {e['cellPx']}）")
+        if e["cells"] != [e["bounds"]["x1"] - e["bounds"]["x0"] + 1, e["bounds"]["y1"] - e["bounds"]["y0"] + 1]:
+            raise ValueError(f"map {map_id}: cells 與 bounds 不一致")
+        if e["license"] != "research_only_no_commercial_no_git":
+            raise ValueError(f"map {map_id}: 授權標註必須是 research_only_no_commercial_no_git")
+        entries[map_id] = e
+
+    out = []
+    out.append("/* Auto-generated pipi native-terrain pilot config. 勿手改。")
+    out.append(" * Generator: L1JGO-Whale/tools/gen_wb_pipi_terrain_config.py（--check 可驗證是否同步）。")
+    out.append(f" * Source of truth: L1JGO-Whale/data/yaml/map_bindings.yaml mapping_version "
+               f"{bindings_doc['mapping_version']}（pilot_import_candidate {len(entries)} 筆）。")
+    out.append(" * 這裡只有綁定數值，沒有任何皮皮圖檔：map.json / block JSON / tiles/*.webp 在本機")
+    out.append(" * untracked 目錄（assetBase，預設 research/pipi-native-terrain-v341/），不進 Git、不部署。")
+    out.append(" * 授權：revision 3.4.341 圖集原著作為 NCSoft；皮皮站方僅個人研究/教學、禁商業 →")
+    out.append(" *      license=research_only_no_commercial_no_git（只本機研究環境）。")
+    out.append(" * 碰撞/傳送/存檔權威仍是 Whale：walkMaskSource=whale_tiles、portalsSource=whale_local_fallback、")
+    out.append(" * npcPosSource=whale_spawn_list（皮皮 portal/NPC 座標仍 CHECK）。")
+    out.append(" */")
+    out.append("window.WB_PIPI_TERRAIN_CONFIG = {")
+    out.append(f"  mappingVersion: {bindings_doc['mapping_version']},")
+    out.append("  revision: '%s'," % entries[sorted(entries)[0]]["revision"])
+    out.append("  maps: {")
+    for map_id in sorted(entries):
+        out.append("    %d: %s," % (map_id, json.dumps(entries[map_id], ensure_ascii=False)))
+    out.append("  }")
+    out.append("};")
+    return "\n".join(out) + "\n"
+
+
+def check_assets(assets_root, entries):
+    """本機素材 ↔ 綁定一致性（manifest binding）：map.json 的 id/bounds/blocks 必須逐值相同，
+    且每個 block 檔存在、每張用到的 tileset 檔存在。回傳 (problems, stats)。
+    目錄佈局與 A 的 work/A/round2/assets 相同：maps/<mapId>/map.json、maps/<mapId>/<blockKey>.json、
+    tiles/<atlasId>.webp。"""
+    problems, stats = [], {}
+    for map_id, e in sorted(entries.items()):
+        mdir = os.path.join(assets_root, "maps", str(map_id))
+        mj_path = os.path.join(mdir, "map.json")
+        if not os.path.exists(mj_path):
+            problems.append(f"map {map_id}: 缺 {mj_path}")
+            continue
+        mj = json.load(open(mj_path, encoding="utf-8"))
+        if int(mj.get("id", -1)) != int(e["pipiMapId"]):
+            problems.append(f"map {map_id}: map.json id={mj.get('id')} != pipi_map_id {e['pipiMapId']}")
+        got_bounds = [int(mj["x0"]), int(mj["y0"]), int(mj["x1"]), int(mj["y1"])]
+        want_bounds = [e["bounds"]["x0"], e["bounds"]["y0"], e["bounds"]["x1"], e["bounds"]["y1"]]
+        if got_bounds != want_bounds:
+            problems.append(f"map {map_id}: map.json bounds {got_bounds} != 綁定 {want_bounds}")
+        got_blocks = sorted([[int(b[0]), int(b[1])] for b in mj["blocks"]])
+        want_blocks = sorted(e["blocks"])
+        if got_blocks != want_blocks:
+            problems.append(f"map {map_id}: map.json blocks({len(got_blocks)}) != 綁定 blocks({len(want_blocks)})")
+        tilesets = set()
+        codes = 0
+        for bx, by in want_blocks:
+            bpath = os.path.join(mdir, block_key(bx, by) + ".json")
+            if not os.path.exists(bpath):
+                problems.append(f"map {map_id}: 缺 block {os.path.basename(bpath)}")
+                continue
+            blk = json.load(open(bpath, encoding="utf-8"))
+            for c in blk.get("floor", []):
+                tilesets.add(c // 256)
+                codes += 1
+            for rec in blk.get("decor", []):
+                tilesets.add(rec[2] // 256)
+                codes += 1
+            for rec in blk.get("objects", []):
+                tilesets.add(rec[3] // 256)
+                codes += 1
+        missing = [t for t in sorted(tilesets) if not os.path.exists(os.path.join(assets_root, "tiles", f"{t}.webp"))]
+        if missing:
+            problems.append(f"map {map_id}: 缺 {len(missing)} 張 tileset（例：{missing[:5]}）")
+        if len(tilesets) != e["tilesets"]:
+            problems.append(f"map {map_id}: block 內用到的 tileset 數 {len(tilesets)} != 綁定 tileset_count {e['tilesets']}")
+        stats[map_id] = {"blocks": len(want_blocks), "tilesets": len(tilesets), "codes": codes}
+    return problems, stats
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--frontend-root", default=DEFAULT_FRONTEND)
+    ap.add_argument("--check", action="store_true", help="只比對現有檔案，不一致 exit 1")
+    ap.add_argument("--assets-root", default="", help="本機 untracked 素材根目錄（額外核對 map.json/blocks/tiles）")
+    args = ap.parse_args()
+
+    content = build(args.frontend_root)
+    target = os.path.join(args.frontend_root, OUT_REL)
+    if args.check:
+        if not os.path.exists(target):
+            print(f"MISSING {target}", file=sys.stderr)
+            return 1
+        if open(target, encoding="utf-8").read() != content:
+            print(f"OUT OF DATE {target}", file=sys.stderr)
+            return 1
+        print(f"OK {target} ({len(content)} bytes)")
+    else:
+        os.makedirs(os.path.dirname(target), exist_ok=True)
+        with open(target, "w", encoding="utf-8") as fh:
+            fh.write(content)
+        print(f"wrote {target} ({len(content)} bytes)")
+
+    if args.assets_root:
+        # 直接重算 entries（不解析 JS 產出）後核對本機素材。
+        bindings_doc = yaml.safe_load(open(os.path.join(REPO, "data", "yaml", "map_bindings.yaml"), encoding="utf-8"))
+        maps_doc = yaml.safe_load(open(os.path.join(REPO, "data", "yaml", "map_list.yaml"), encoding="utf-8"))
+        names = {int(m["map_id"]): m["name"] for m in maps_doc["maps"]}
+        entries = {int(b["internal_map_id"]): map_entry(b, names[int(b["internal_map_id"])])
+                   for b in bindings_doc["bindings"]
+                   if b.get("status") == PILOT_STATUS and b.get("source_kind") == PILOT_SOURCE}
+        problems, stats = check_assets(args.assets_root, entries)
+        if problems:
+            print("ASSET CHECK FAILED:", file=sys.stderr)
+            for p in problems:
+                print("  - " + p, file=sys.stderr)
+            return 1
+        print("ASSET CHECK OK: " + json.dumps(stats, ensure_ascii=False))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

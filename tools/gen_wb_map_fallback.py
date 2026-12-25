@@ -187,8 +187,11 @@ def build(frontend_root):
     out = []
     out.append("/* Auto-generated read-only fallback map mirror + binding registry. 勿手改。")
     out.append(" * Generator: L1JGO-Whale/tools/gen_wb_map_fallback.py（--check 可驗證是否同步）。")
-    out.append(f" * Source of truth: L1JGO-Whale/data/yaml/map_bindings.yaml mapping_version "
-               f"{bindings_doc['mapping_version']}（fallback 綁定 {len(fallbacks)} 筆）+ map/<id>.txt 通行位元。")
+    out.append(f" * Source of truth: L1JGO-Whale/data/yaml/map_bindings.yaml（mapping_version "
+               f"{bindings_doc['mapping_version']}；本檔只鏡射 status=fallback_candidate 的 "
+               f"{len(fallbacks)} 筆 v2 fallback 綁定 = mapping_version 3 的回退點）+ map/<id>.txt 通行位元。")
+    out.append(" * 皮皮公開原生地形（mapping_version 3）由 js/46-wb-pipi-terrain-config.js + js/47-wb-pipi-terrain.js 負責；"
+               "停用那兩個檔就回到本檔的 v2 Classic fallback 呈現。")
     out.append(" * 這些圖面是既有合法本機 Classic 逐區圖，不是皮皮原圖：")
     out.append(" *   source_type=legacy_local_classic_whale_fallback、status=fallback_candidate、pipi_map_id 空（CHECK）。")
     out.append(" * 場景圖只覆蓋地圖的一部分：bounds 是 Whale 權威邊界，coverage 是圖面真實覆蓋範圍，")
