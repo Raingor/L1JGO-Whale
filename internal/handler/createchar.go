@@ -163,24 +163,34 @@ func HandleCreateChar(sess *net.Session, r *packet.Reader, deps *Deps) {
 		Birthday:    birthday,
 	}
 
-	if err := deps.CharRepo.Create(ctx, row); err != nil {
+	// Build initial spells; saved atomically with the character via CreateWithItems.
+	var initialSpells []int32
+	if len(classData.InitialSpells) > 0 {
+		initialSpells = make([]int32, len(classData.InitialSpells))
+		for i, s := range classData.InitialSpells {
+			initialSpells[i] = int32(s)
+		}
+	}
+
+	// One-time starter equipment grant at character creation (flag-gated; never on login).
+	var starterItems []persist.NewItemRow
+	if deps.Config != nil && deps.Config.Character.StarterEquipmentEnabled {
+		var err error
+		starterItems, err = buildStarterEquipmentRows(classType, deps.Items)
+		if err != nil {
+			deps.Log.Error("建立新手裝備", zap.Error(err))
+			sendCharCreateStatus(sess, charCreateWrongAmount)
+			return
+		}
+	}
+
+	if err := deps.CharRepo.CreateWithItems(ctx, row, starterItems, initialSpells); err != nil {
 		deps.Log.Error("建立角色", zap.Error(err))
 		sendCharCreateStatus(sess, charCreateNameExists)
 		return
 	}
 
-	// Grant initial spells from Lua data
-	if len(classData.InitialSpells) > 0 {
-		spells := make([]int32, len(classData.InitialSpells))
-		for i, s := range classData.InitialSpells {
-			spells[i] = int32(s)
-		}
-		if err := deps.CharRepo.SaveKnownSpells(ctx, name, spells); err != nil {
-			deps.Log.Error("儲存初始魔法", zap.Error(err))
-		}
-	}
-
-	deps.Log.Info(fmt.Sprintf("角色建立成功  帳號=%s  角色=%s  職業=%d", sess.AccountName, name, classType))
+	deps.Log.Info(fmt.Sprintf("角色建立成功  帳號=%s  角色=%s  職業=%d  新手裝備=%d", sess.AccountName, name, classType, len(starterItems)))
 
 	// Send success status
 	sendCharCreateStatus(sess, charCreateOK)

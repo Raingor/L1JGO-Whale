@@ -96,9 +96,19 @@ func (r *CharacterRepo) LoadByAccount(ctx context.Context, accountName string) (
 	return result, rows.Err()
 }
 
-func (r *CharacterRepo) Create(ctx context.Context, c *CharacterRow) error {
-	return r.db.Pool.QueryRow(ctx,
-		`INSERT INTO characters (
+// NewItemRow describes an item to be inserted together with a freshly created character.
+// Used by the one-time starter equipment grant so character + items commit atomically.
+type NewItemRow struct {
+	ItemID     int32
+	Count      int32
+	EnchantLvl int16
+	Bless      int16
+	Equipped   bool
+	Identified bool
+	EquipSlot  int16
+}
+
+const insertCharacterSQL = `INSERT INTO characters (
 			account_name, name, class_type, sex, class_id,
 			str, dex, con, wis, cha, intel,
 			level, exp, hp, mp, max_hp, max_mp, ac,
@@ -110,7 +120,27 @@ func (r *CharacterRepo) Create(ctx context.Context, c *CharacterRow) error {
 			$1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,
 			$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,
 			$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33,$34,$35,$36
-		) RETURNING id`,
+		) RETURNING id`
+
+const insertCharacterItemSQL = `INSERT INTO character_items (
+			char_id, item_id, count, enchant_lvl, bless, equipped, identified, equip_slot
+		) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`
+
+func (r *CharacterRepo) Create(ctx context.Context, c *CharacterRow) error {
+	return r.CreateWithItems(ctx, c, nil, nil)
+}
+
+// CreateWithItems inserts a character, its initial known spells and its initial
+// inventory items in a single transaction. Any failure rolls everything back so
+// a character can never exist half-created (no duplicate or missing starter kit).
+func (r *CharacterRepo) CreateWithItems(ctx context.Context, c *CharacterRow, items []NewItemRow, knownSpells []int32) error {
+	tx, err := r.db.Pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+
+	if err := tx.QueryRow(ctx, insertCharacterSQL,
 		c.AccountName, c.Name, c.ClassType, c.Sex, c.ClassID,
 		c.Str, c.Dex, c.Con, c.Wis, c.Cha, c.Intel,
 		c.Level, c.Exp, c.HP, c.MP, c.MaxHP, c.MaxMP, c.AC,
@@ -118,7 +148,39 @@ func (r *CharacterRepo) Create(ctx context.Context, c *CharacterRow) error {
 		c.Lawful, c.Title, c.ClanID, c.ClanName, c.ClanRank,
 		c.PKCount, c.Karma, c.BonusStats, c.ElixirStats, c.PartnerID,
 		c.Food, c.HighLevel, c.AccessLevel, c.Birthday,
-	).Scan(&c.ID)
+	).Scan(&c.ID); err != nil {
+		return err
+	}
+
+	if knownSpells != nil {
+		data, err := json.Marshal(knownSpells)
+		if err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `UPDATE characters SET known_spells = $1 WHERE id = $2`, data, c.ID); err != nil {
+			return err
+		}
+	}
+
+	for _, it := range items {
+		count := it.Count
+		if count <= 0 {
+			count = 1
+		}
+		enchant := it.EnchantLvl
+		bless := it.Bless
+		equipSlot := it.EquipSlot
+		if !it.Equipped {
+			equipSlot = 0
+		}
+		if _, err := tx.Exec(ctx, insertCharacterItemSQL,
+			c.ID, it.ItemID, count, enchant, bless, it.Equipped, it.Identified, equipSlot,
+		); err != nil {
+			return err
+		}
+	}
+
+	return tx.Commit(ctx)
 }
 
 func (r *CharacterRepo) NameExists(ctx context.Context, name string) (bool, error) {

@@ -92,6 +92,9 @@ type CharacterConfig struct {
 	Delete7DaysMinLevel  int    `toml:"delete_7_days_min_level"`
 	ClientLanguageCode   string `toml:"client_language_code"`
 	ChangeTitleByOneself bool   `toml:"change_title_by_oneself"`
+	// StarterEquipmentEnabled 控制新創角色是否一次性發放象牙塔新手裝備（防具+4/武器+6）。
+	// 預設 true；設 false 可緊急關閉，既有角色不受影響。
+	StarterEquipmentEnabled bool `toml:"starter_equipment_enabled"`
 }
 
 // GameplayConfig holds tunable game constants that server admins may want to adjust.
@@ -205,12 +208,13 @@ func defaults() *Config {
 			GroundItemExpiry: 300, // ~60 seconds
 		},
 		Character: CharacterConfig{
-			DefaultSlots:         6,
-			AutoCreateAccounts:   true,
-			Delete7Days:          true,
-			Delete7DaysMinLevel:  5,
-			ClientLanguageCode:   "MS950",
-			ChangeTitleByOneself: true,
+			DefaultSlots:            6,
+			AutoCreateAccounts:      true,
+			Delete7Days:             true,
+			Delete7DaysMinLevel:     5,
+			ClientLanguageCode:      "MS950",
+			ChangeTitleByOneself:    true,
+			StarterEquipmentEnabled: true,
 		},
 		Gameplay: GameplayConfig{
 			BoardPostCost:           300,
