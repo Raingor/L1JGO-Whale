@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"os/signal"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -201,6 +202,16 @@ func run() error {
 	mapBindingTable, err := data.LoadMapBindings("data/yaml/map_bindings.yaml")
 	if err != nil {
 		return fmt.Errorf("load map bindings: %w", err)
+	}
+	// 按版本回退：L1JGO_MAP_BINDING_VERSION=1 只啟用 binding_version <= 1 的基準綁定，
+	// 也就是整批關掉 fallback 試點，回到 Whale 原生呈現（碰撞/移動本來就不靠綁定）。
+	if raw := os.Getenv("L1JGO_MAP_BINDING_VERSION"); raw != "" {
+		v, convErr := strconv.Atoi(raw)
+		if convErr != nil {
+			return fmt.Errorf("L1JGO_MAP_BINDING_VERSION: %w", convErr)
+		}
+		mapBindingTable = mapBindingTable.UpToVersion(v)
+		log.Info("地圖綁定版本上限", zap.Int("binding_version_max", v), zap.Int("bindings", mapBindingTable.Count()))
 	}
 	printStat("地圖綁定", mapBindingTable.Count())
 	for _, p := range mapBindingTable.Validate(mapDataTable) {

@@ -37,6 +37,7 @@ bindings:
       origin_world_y: 32813
     bounds: {x0: 32512, x1: 32895, y0: 32704, y1: 33087}
     bounds_verified: true
+    camera_clamp: art_rect
     walk_mask_source: whale_tiles
     spawn: {x: 32689, y: 32842, heading: 0}
     portals: []
@@ -160,6 +161,7 @@ bindings:
     grid: {tile_px: 16, pixel_origin_x: 0, pixel_origin_y: 0, origin_world_x: 896, origin_world_y: 98}
     bounds: {x0: 896, x1: 899, y0: 98, y1: 101}
     bounds_verified: true
+    camera_clamp: art_rect
     walk_mask_source: whale_tiles
     spawn: {x: 898, y: 100, heading: 0}
     portals: []
@@ -266,6 +268,7 @@ func TestValidateMapBindingAgainstMapData(t *testing.T) {
     grid: {tile_px: 32, pixel_origin_x: 0, pixel_origin_y: 0, origin_world_x: 896, origin_world_y: 98}
     bounds: {x0: 896, x1: 899, y0: 98, y1: 101}
     bounds_verified: true
+    camera_clamp: art_rect
     walk_mask_source: whale_tiles
     spawn: {x: 898, y: 100, heading: 0}
     portals: []
@@ -316,6 +319,233 @@ func TestShippedMapBindingsValidateAgainstWhaleMaps(t *testing.T) {
 	}
 	if b.Status == BindingStatusVerified && b.PipiMapID == "" {
 		t.Fatalf("尚無 pipi_map_id 的綁定不得標 verified")
+	}
+}
+
+// 場景圖的真實覆蓋範圍由 grid + source_image 算出，不假裝整圖。
+func TestSceneRectAndCoverageFromSourceImage(t *testing.T) {
+	dir := t.TempDir()
+	path := writeTempFile(t, dir, "map_bindings.yaml", `mapping_version: 2
+bindings:
+  - binding_id: b-art-1
+    binding_version: 1
+    status: candidate
+    source_kind: classic_scene_art
+    internal_map_id: 900
+    grid: {tile_px: 24, pixel_origin_x: 0, pixel_origin_y: 0, origin_world_x: 897, origin_world_y: 99}
+    source_image: {path: assets/x.jpg, natural_width: 48, natural_height: 48}
+    bounds: {x0: 896, x1: 899, y0: 98, y1: 101}
+    bounds_verified: true
+    camera_clamp: map_bounds
+    walk_mask_source: whale_tiles
+    spawn: {x: 898, y: 100, heading: 0}
+    portals: []
+    persistence_impact: none
+    rollback_ref: whale_native_tiles
+    evidence: test
+`)
+	table, err := LoadMapBindings(path)
+	if err != nil {
+		t.Fatalf("LoadMapBindings() error = %v", err)
+	}
+	b := table.ByInternalMap(900)
+	if b == nil {
+		t.Fatalf("找不到 internal_map_id 900 的綁定")
+	}
+	// 48x48 px / 24 px = 2x2 格，從 (897,99) 開始。
+	rect, ok := b.SceneRect()
+	if !ok {
+		t.Fatalf("有 source_image 時 SceneRect() 應成立")
+	}
+	if rect.X0 != 897 || rect.X1 != 898 || rect.Y0 != 99 || rect.Y1 != 100 {
+		t.Fatalf("SceneRect() = %d..%d/%d..%d，應為 897..898/99..100", rect.X0, rect.X1, rect.Y0, rect.Y1)
+	}
+	// 地圖 4x4 = 16 格，圖覆蓋 4 格 → 25%。
+	if got := b.SceneCoveragePercent(); got < 24.99 || got > 25.01 {
+		t.Fatalf("SceneCoveragePercent() = %v，應為 25", got)
+	}
+}
+
+func TestValidateFallbackBindingRules(t *testing.T) {
+	maps := smallMapTable(t)
+	fallback := func(overrides string) string {
+		return `mapping_version: 2
+bindings:
+  - binding_id: b-900-fb
+    binding_version: 2
+    status: fallback_candidate
+    source_kind: legacy_local_classic_whale_fallback
+    pipi_map_id: ''
+    internal_map_id: 900
+    grid: {tile_px: 16, pixel_origin_x: 0, pixel_origin_y: 0, origin_world_x: 896, origin_world_y: 98}
+    source_image: {path: assets/area/1920x1080/x.jpg, natural_width: 48, natural_height: 48}
+    bounds: {x0: 896, x1: 899, y0: 98, y1: 101}
+    bounds_verified: true
+    camera_clamp: map_bounds
+    walk_mask_source: whale_tiles
+    spawn: {x: 898, y: 100, heading: 0}
+    portals: []
+    persistence_impact: none
+    rollback_ref: whale_native_tiles
+    evidence: test
+` + overrides
+	}
+	load := func(t *testing.T, body string) *MapBindingTable {
+		t.Helper()
+		table, err := LoadMapBindings(writeTempFile(t, t.TempDir(), "map_bindings.yaml", body))
+		if err != nil {
+			t.Fatalf("LoadMapBindings() error = %v", err)
+		}
+		return table
+	}
+
+	t.Run("clean fallback binding passes", func(t *testing.T) {
+		if problems := load(t, fallback("")).Validate(maps); len(problems) != 0 {
+			t.Fatalf("預期無問題，得到 %v", problems)
+		}
+	})
+
+	t.Run("fallback must not claim a pipi map id", func(t *testing.T) {
+		body := strings.Replace(fallback(""), "pipi_map_id: ''", "pipi_map_id: 'p-900'", 1)
+		if problems := load(t, body).Validate(maps); !hasCode(problems, "fallback_with_pipi_id") {
+			t.Fatalf("fallback 自稱有 pipi_map_id 應回報 fallback_with_pipi_id：%v", problems)
+		}
+	})
+
+	t.Run("camera_clamp must be declared", func(t *testing.T) {
+		body := strings.Replace(fallback(""), "    camera_clamp: map_bounds\n", "", 1)
+		if problems := load(t, body).Validate(maps); !hasCode(problems, "unknown_camera_clamp") {
+			t.Fatalf("未宣告 camera_clamp 應回報 unknown_camera_clamp：%v", problems)
+		}
+	})
+
+	t.Run("source image must declare a path and size", func(t *testing.T) {
+		body := strings.Replace(fallback(""), "natural_width: 48, natural_height: 48", "natural_width: 0, natural_height: 48", 1)
+		if problems := load(t, body).Validate(maps); !hasCode(problems, "invalid_source_image") {
+			t.Fatalf("source_image 缺尺寸應回報 invalid_source_image：%v", problems)
+		}
+	})
+
+	t.Run("scene art must overlap the map and cover the spawn", func(t *testing.T) {
+		// 圖面擺到地圖外（origin_world 896+50）。
+		outside := strings.Replace(fallback(""), "origin_world_x: 896", "origin_world_x: 946", 1)
+		if problems := load(t, outside).Validate(maps); !hasCode(problems, "scene_art_outside_map") {
+			t.Fatalf("圖面落在地圖外應回報 scene_art_outside_map：%v", problems)
+		}
+		// 圖面只覆蓋 3x1 格（896..898/98..98），出生點 898,100 在圖外。
+		short := strings.Replace(fallback(""), "natural_width: 48, natural_height: 48", "natural_width: 48, natural_height: 16", 1)
+		if problems := load(t, short).Validate(maps); !hasCode(problems, "spawn_outside_scene_art") {
+			t.Fatalf("出生點在圖面外應回報 spawn_outside_scene_art：%v", problems)
+		}
+	})
+}
+
+// 回退：只載入到某個 binding_version，fallback 試點就整批消失。
+func TestUpToVersionRollbackDropsFallbackBindings(t *testing.T) {
+	yamlDir := filepath.Join("..", "..", "data", "yaml")
+	table, err := LoadMapBindings(filepath.Join(yamlDir, "map_bindings.yaml"))
+	if err != nil {
+		t.Fatalf("LoadMapBindings(出貨檔) error = %v", err)
+	}
+	full := table.Count()
+	if full < 4 {
+		t.Fatalf("出貨綁定應含 2005 基準 + 3 筆 fallback 試點，實際 %d 筆", full)
+	}
+	rolled := table.UpToVersion(1)
+	if rolled.ByInternalMap(2005) == nil {
+		t.Fatalf("回退到 binding_version 1 應保留 2005 基準")
+	}
+	for _, id := range []int16{53, 63, 72} {
+		if b := rolled.ByInternalMap(id); b != nil {
+			t.Fatalf("回退到 binding_version 1 後 map %d 仍被綁定（binding_version=%d）", id, b.BindingVersion)
+		}
+	}
+	if rolled.Count() >= full {
+		t.Fatalf("UpToVersion(1) 應濾掉 fallback 綁定：%d → %d", full, rolled.Count())
+	}
+	if got := table.UpToVersion(0); got.Count() != full {
+		t.Fatalf("UpToVersion(0) 應不限制（%d），得到 %d", full, got.Count())
+	}
+	if got := table.UpToVersion(2); got.Count() != full {
+		t.Fatalf("UpToVersion(2) 應保留全部（%d），得到 %d", full, got.Count())
+	}
+}
+
+// 出貨的 3 筆 fallback 試點：改的是「呈現」，不是 Whale 權威（bounds/spawn/portal 逐項對真實資料）。
+func TestShippedFallbackBindingsCoverPilotMaps(t *testing.T) {
+	yamlDir := filepath.Join("..", "..", "data", "yaml")
+	table, err := LoadMapBindings(filepath.Join(yamlDir, "map_bindings.yaml"))
+	if err != nil {
+		t.Fatalf("LoadMapBindings(出貨檔) error = %v", err)
+	}
+	if table.MappingVersion != 2 {
+		t.Fatalf("mapping_version = %d，應為 2", table.MappingVersion)
+	}
+	maps, err := LoadMapData(filepath.Join(yamlDir, "map_list.yaml"), filepath.Join("..", "..", "map"))
+	if err != nil {
+		t.Fatalf("LoadMapData(真實地圖) error = %v", err)
+	}
+	want := map[int16]struct {
+		spawnX, spawnY int32
+		artW, artH     int32
+		minCoverPct    float64
+	}{
+		53: {32810, 32731, 80, 45, 5.4},
+		63: {32806, 32869, 80, 45, 3.5},
+		72: {32871, 32834, 80, 45, 14.6},
+	}
+	for mapID, w := range want {
+		b := table.ByInternalMap(mapID)
+		if b == nil {
+			t.Fatalf("出貨綁定缺少 fallback 試點 map %d", mapID)
+		}
+		if b.Status != BindingStatusFallbackCandidate || b.SourceKind != BindingSourceLegacyLocalFallback {
+			t.Fatalf("map %d 的 status/source_kind = %s/%s，應為 fallback_candidate/legacy_local_classic_whale_fallback",
+				mapID, b.Status, b.SourceKind)
+		}
+		if b.PipiMapID != "" {
+			t.Fatalf("map %d 是 fallback 試點，pipi_map_id 必須留空（CHECK），得到 %q", mapID, b.PipiMapID)
+		}
+		if b.RollbackRef != RollbackWhaleNativeTiles {
+			t.Fatalf("map %d 的 rollback_ref = %q，應為 %s", mapID, b.RollbackRef, RollbackWhaleNativeTiles)
+		}
+		if b.CameraClamp != BindingCameraMapBounds {
+			t.Fatalf("map %d 只覆蓋部分地圖，camera_clamp = %q 應為 %s", mapID, b.CameraClamp, BindingCameraMapBounds)
+		}
+		if b.WalkMaskSource != WalkMaskWhaleTiles {
+			t.Fatalf("map %d 的碰撞來源 = %q，應為 %s", mapID, b.WalkMaskSource, WalkMaskWhaleTiles)
+		}
+		if b.Spawn.X != w.spawnX || b.Spawn.Y != w.spawnY {
+			t.Fatalf("map %d 出生點 = %d,%d，應為 %d,%d", mapID, b.Spawn.X, b.Spawn.Y, w.spawnX, w.spawnY)
+		}
+		if info := maps.GetInfo(mapID); info == nil || !b.Bounds.Contains(info.StartX, info.StartY) {
+			t.Fatalf("map %d 的 bounds 與 map_list 不一致", mapID)
+		}
+		rect, ok := b.SceneRect()
+		if !ok {
+			t.Fatalf("map %d 缺 source_image", mapID)
+		}
+		if rect.X1-rect.X0+1 != w.artW || rect.Y1-rect.Y0+1 != w.artH {
+			t.Fatalf("map %d 場景圖覆蓋 %dx%d 格，應為 %dx%d（1920x1080 / 24px，不得拉伸）",
+				mapID, rect.X1-rect.X0+1, rect.Y1-rect.Y0+1, w.artW, w.artH)
+		}
+		if pct := b.SceneCoveragePercent(); pct < w.minCoverPct {
+			t.Fatalf("map %d 場景圖覆蓋率 = %.2f%%，低於預期 %.1f%%（覆蓋限制被竄改？）", mapID, pct, w.minCoverPct)
+		}
+		if !rect.Contains(b.Spawn.X, b.Spawn.Y) {
+			t.Fatalf("map %d 出生點不在場景圖覆蓋範圍內", mapID)
+		}
+		if len(b.Portals) == 0 {
+			t.Fatalf("map %d 應有 portal_list 的門/出口", mapID)
+		}
+		for _, p := range b.Portals {
+			if p.DstMapID != b.InternalMapID && maps.GetInfo(p.DstMapID) == nil {
+				t.Fatalf("map %d 的 portal 目的地 map %d 不存在", mapID, p.DstMapID)
+			}
+		}
+		if b.BindingVersion != 2 {
+			t.Fatalf("map %d 的 fallback 綁定應為 binding_version 2（可回退到 1）", mapID)
+		}
 	}
 }
 

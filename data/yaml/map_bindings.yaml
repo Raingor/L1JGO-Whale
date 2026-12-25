@@ -7,9 +7,20 @@
 #     不得用舊圖尺寸/座標反過來限制新圖。
 #   - grid 只有單一 tile_px（等比），結構上不允許 x/y 不同比例（禁止拉伸圖片）。
 #   - pipi_map_id 空字串 = CHECK（A 尚未提供可信來源），禁止猜填。
+#   - source_image 只記本機場景圖路徑與原始像素尺寸；場景圖往往只畫了地圖一角，
+#     真實覆蓋範圍由 SceneRect() 從 grid 算出（不假裝整圖）。
+#   - camera_clamp：art_rect = 鏡頭夾在場景圖內（現況 2005 行為）；
+#     map_bounds = 鏡頭夾在整張內部地圖（場景圖只覆蓋部分時，玩家仍能走完整張圖）。
 #   - 未知欄位會被 strict decode 拒絕（KnownFields），避免拼錯欄位悄悄生效。
-mapping_version: 1
+#
+# 版本：
+#   mapping_version 2（2026-12-25）：新增 3 筆 fallback 技術試點（binding_version 2），
+#   以既有合法本機 Classic 場景圖 + Whale 原生格網試作，不是皮皮原圖。
+#   回退：L1JGO_MAP_BINDING_VERSION=1 只載入 binding_version <= 1（即 2005 基準），
+#   53/63/72 立刻回到 Whale 原生呈現（前端顯示「此區域尚未提供地圖」，碰撞/移動不變）。
+mapping_version: 2
 bindings:
+  # ── mapping_version 1 baseline（現況，未改動行為；本版只補 camera_clamp/source_image 描述） ──
   # 現況基準：Whale 內部地圖 2005（map_list.yaml 名稱「隱藏之谷」），前端以 Classic 場景圖
   # assets/area/1920x1080/新兵修練場.jpg 呈現。這筆只是把「已經在跑的換算」寫成資料，
   # 不是皮皮來源；皮皮來源到位後新增一版綁定（source_kind: pipi_map_image）。
@@ -25,12 +36,17 @@ bindings:
       pixel_origin_y: 0
       origin_world_x: 32662 # 32689 - 648/24
       origin_world_y: 32813 # 32842 - 696/24
+    source_image:
+      path: assets/area/1920x1080/新兵修練場.jpg
+      natural_width: 1920
+      natural_height: 1080
     bounds:
       x0: 32512
       x1: 32895
       y0: 32704
       y1: 33087
     bounds_verified: true
+    camera_clamp: art_rect
     walk_mask_source: whale_tiles
     spawn:
       x: 32689
@@ -40,3 +56,160 @@ bindings:
     persistence_impact: characters(x,y,map_id) 預設值 32689/32842/2005 仍在此 bounds 內，無需轉換；bookmarks/map_times 以 map_id 為鍵，2005 不變
     rollback_ref: whale_native_tiles
     evidence: data/yaml/map_list.yaml:8497-8515; idle-lineage-class-3/js/38-whale-bridge-mode.js:882-900,1487-1493; internal/persist/migrations/001_phase1.sql:42-44; data/yaml/portal_list.yaml (0 筆 2005); map/2005.txt sha256 c4095f81555c07dc6bfce6f5e35d53ca1322c5fcb5061a199217d43c3d4ec1d6
+
+  # ── mapping_version 2：本機 fallback 技術試點（3 張代表圖） ──
+  # 共同約束（見 work/B/PILOT-REPORT.md）：
+  #   * source_kind = legacy_local_classic_whale_fallback：圖面是既有合法本機 Classic 逐區圖，
+  #     不是皮皮原圖；pipi_map_id 留空（CHECK），不得當成皮皮座標完成。
+  #   * 碰撞/邊界/傳送權威仍是 Whale：map_list.yaml bounds + map/<id>.txt 通行位元 + portal_list.yaml。
+  #   * 場景圖與格網沒有測繪對應：擺位規則 = 在 bounds 內選一個 80x45 格窗口（1920x1080 / 24px），
+  #     使覆蓋的 Whale 可通行格最多且進圖點距圖面邊界 >= 6 格；只用來讓玩家在可行走區看到圖，
+  #     不代表圖面地形與格網對齊。
+  #   * 場景圖只覆蓋部分地圖 → camera_clamp: map_bounds（鏡頭夾整張圖），覆蓋率見 SceneCoveragePercent()。
+  - binding_id: b-53-legacy-fallback-0002
+    binding_version: 2
+    status: fallback_candidate
+    source_kind: legacy_local_classic_whale_fallback
+    pipi_map_id: ''
+    internal_map_id: 53
+    grid:
+      tile_px: 24
+      pixel_origin_x: 0
+      pixel_origin_y: 0
+      origin_world_x: 32737 # 場景圖左上角對應的世界格（覆蓋 x32737..32816, y32725..32769）
+      origin_world_y: 32725
+    source_image:
+      path: assets/area/1920x1080/奇岩地監1樓.jpg
+      natural_width: 1920
+      natural_height: 1080
+    bounds:
+      x0: 32640
+      x1: 32895
+      y0: 32640
+      y1: 32895
+    bounds_verified: true
+    camera_clamp: map_bounds
+    walk_mask_source: whale_tiles
+    spawn:
+      x: 32810
+      y: 32731
+      heading: 6
+    portals:
+      - kind: exit
+        src_x: 32811
+        src_y: 32730
+        dst_map_id: 4
+        dst_x: 33312
+        dst_y: 33061
+        note: 奇岩地監 1樓 → [新版] 亞丁大陸（全圖出口，portal_list src 32811,32730）
+      - kind: exit
+        src_x: 32811
+        src_y: 32731
+        dst_map_id: 4
+        dst_x: 33312
+        dst_y: 33061
+        note: 奇岩地監 1樓 → [新版] 亞丁大陸（全圖出口，portal_list src 32811,32731）
+      - kind: cross_map
+        src_x: 32732
+        src_y: 32787
+        dst_map_id: 54
+        dst_x: 32810
+        dst_y: 32794
+        note: 奇岩地監 1樓 → 奇岩地監 2樓（portal_list src 32732,32787）
+    persistence_impact: 53 沒有 characters 預設位置；既有存檔的 (x,y,map_id) 不需轉換（同一內部 map id、同一 bounds），bookmarks/map_times 以 map_id 為鍵不變
+    rollback_ref: whale_native_tiles
+    evidence: data/yaml/map_list.yaml:1011-1029; data/yaml/portal_list.yaml (src 53 = 3 筆); map/53.txt sha256 0dc0f20145e2f56468b9b8cd12cdb05c358500607d1f6b11bc59de9222fca446; idle-lineage-class-3/assets/area/1920x1080/奇岩地監1樓.jpg sha256 49713a938843026668155428b9bc247a3d5b57a711599079bafa79ed2ca5b72e (1920x1080); 進圖點 = portal_list map 4 (33311,33061) → 53 (32810,32731)
+
+  - binding_id: b-63-legacy-fallback-0002
+    binding_version: 2
+    status: fallback_candidate
+    source_kind: legacy_local_classic_whale_fallback
+    pipi_map_id: ''
+    internal_map_id: 63
+    grid:
+      tile_px: 24
+      pixel_origin_x: 0
+      pixel_origin_y: 0
+      origin_world_x: 32733 # 場景圖左上角對應的世界格（覆蓋 x32733..32812, y32863..32907）
+      origin_world_y: 32863
+    source_image:
+      path: assets/area/1920x1080/伊娃王國.jpg
+      natural_width: 1920
+      natural_height: 1080
+    bounds:
+      x0: 32576
+      x1: 32895
+      y0: 32640
+      y1: 32959
+    bounds_verified: true
+    camera_clamp: map_bounds
+    walk_mask_source: whale_tiles
+    spawn:
+      x: 32806
+      y: 32869
+      heading: 6
+    portals:
+      - kind: cross_map
+        src_x: 32807
+        src_y: 32868
+        dst_map_id: 61
+        dst_x: 32694
+        dst_y: 32826
+        note: 伊娃王國 → 伊娃王國地監 3樓（portal_list src 32807,32868）
+      - kind: cross_map
+        src_x: 32738
+        src_y: 32674
+        dst_map_id: 65
+        dst_x: 32750
+        dst_y: 32870
+        note: 伊娃王國 → 法利昂棲息地（portal_list src 32738,32674）
+    persistence_impact: 63 沒有 characters 預設位置；既有存檔的 (x,y,map_id) 不需轉換，bookmarks/map_times 以 map_id 為鍵不變（underwater=true、take_pets=false 沿用 map_list 原值）
+    rollback_ref: whale_native_tiles
+    evidence: data/yaml/map_list.yaml:1201-1219; data/yaml/portal_list.yaml (src 63 = 2 筆); map/63.txt sha256 f8bbd3afa8d62af617722e9a4fcfb8a51c34c075a0beb0dcfa9f75bd53027cd1; idle-lineage-class-3/assets/area/1920x1080/伊娃王國.jpg sha256 ba66bf32b4fea55421f68ee6af88c794253ba4f9786b92829aa1f96de664dea6 (1920x1080); 進圖點 = portal_list map 61 (32695,32824) → 63 (32806,32869)
+
+  - binding_id: b-72-legacy-fallback-0002
+    binding_version: 2
+    status: fallback_candidate
+    source_kind: legacy_local_classic_whale_fallback
+    pipi_map_id: ''
+    internal_map_id: 72
+    grid:
+      tile_px: 24
+      pixel_origin_x: 0
+      pixel_origin_y: 0
+      origin_world_x: 32798 # 場景圖左上角對應的世界格（覆蓋 x32798..32877, y32813..32857）
+      origin_world_y: 32813
+    source_image:
+      path: assets/area/1920x1080/水晶洞穴1樓.jpg
+      natural_width: 1920
+      natural_height: 1080
+    bounds:
+      x0: 32704
+      x1: 32895
+      y0: 32768
+      y1: 32895
+    bounds_verified: true
+    camera_clamp: map_bounds
+    walk_mask_source: whale_tiles
+    spawn:
+      x: 32871
+      y: 32834
+      heading: 2
+    portals:
+      - kind: cross_map
+        src_x: 32872
+        src_y: 32834
+        dst_map_id: 73
+        dst_x: 32782
+        dst_y: 32735
+        note: 水晶洞穴 1樓 → 水晶洞穴 2樓（portal_list src 32872,32834）
+      - kind: cross_map
+        src_x: 32872
+        src_y: 32835
+        dst_map_id: 73
+        dst_x: 32782
+        dst_y: 32735
+        note: 水晶洞穴 1樓 → 水晶洞穴 2樓（portal_list src 32872,32835）
+    persistence_impact: 72 沒有 characters 預設位置；既有存檔的 (x,y,map_id) 不需轉換，bookmarks/map_times 以 map_id 為鍵不變（teleportable=false 沿用 map_list 原值）
+    rollback_ref: whale_native_tiles
+    evidence: data/yaml/map_list.yaml:1353-1371; data/yaml/portal_list.yaml (src 72 = 2 筆); map/72.txt sha256 46ea2166752288ba7a25f0095d3f908ff83a70f9e5e807f6a61d1f76c0258fdb; idle-lineage-class-3/assets/area/1920x1080/水晶洞穴1樓.jpg sha256 905d410890236656e51a3795557a501b40c98123026ab39344c2b221ad7e3321 (1920x1080); 進圖點 = portal_list map 73 (32781,32735) → 72 (32871,32834)

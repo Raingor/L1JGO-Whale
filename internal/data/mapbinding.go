@@ -25,6 +25,9 @@ const (
 	BindingStatusVerified = "verified"
 	// BindingStatusBlocked：缺來源資料（例如 A 尚未提供），僅佔位，不參與比對。
 	BindingStatusBlocked = "blocked"
+	// BindingStatusFallbackCandidate：以既有合法本機素材（Classic 場景圖 + Whale 格網）做的
+	// 技術試點；不是皮皮原圖，pipi_map_id 必須留空（CHECK）。
+	BindingStatusFallbackCandidate = "fallback_candidate"
 
 	// WalkMaskWhaleTiles：碰撞用 Whale 自己的 map/{id}.txt 通行位元。
 	WalkMaskWhaleTiles = "whale_tiles"
@@ -35,6 +38,14 @@ const (
 	BindingSourcePipiImage = "pipi_map_image"
 	// BindingSourceClassicArt：像素欄位描述現有 Classic 場景圖（例如 2005 的 新兵修練場.jpg）。
 	BindingSourceClassicArt = "classic_scene_art"
+	// BindingSourceLegacyLocalFallback：像素欄位描述既有合法本機 Classic 場景圖，用於 fallback
+	// 技術試點；不是皮皮來源圖面，不得據此宣稱皮皮座標完成。
+	BindingSourceLegacyLocalFallback = "legacy_local_classic_whale_fallback"
+
+	// BindingCameraArtRect：鏡頭夾在場景圖覆蓋範圍內（現況 2005 基準行為）。
+	BindingCameraArtRect = "art_rect"
+	// BindingCameraMapBounds：鏡頭夾在整張內部地圖 bounds（場景圖只覆蓋部分地圖時使用）。
+	BindingCameraMapBounds = "map_bounds"
 
 	// RollbackWhaleNativeTiles：回退到「不改任何東西」的現況（Whale 原生 tile + 現有場景圖）。
 	RollbackWhaleNativeTiles = "whale_native_tiles"
@@ -67,6 +78,20 @@ func (b BindingBounds) Contains(x, y int32) bool {
 	return b.X0 <= x && x <= b.X1 && b.Y0 <= y && y <= b.Y1
 }
 
+// Overlaps 回報兩個格網區間是否有交集（封閉區間）。
+func (b BindingBounds) Overlaps(o BindingBounds) bool {
+	return b.X0 <= o.X1 && o.X0 <= b.X1 && b.Y0 <= o.Y1 && o.Y0 <= b.Y1
+}
+
+// BindingSourceImage 是支撐此綁定的本機場景圖（Classic 逐區圖）。
+// 只記路徑與圖檔原始像素尺寸；縮放一律由 BindingGrid.TilePx 決定，不在這裡宣告比例。
+// 場景圖常常只畫了地圖的一角：實際覆蓋範圍由 SceneRect 算出來，不假裝整圖。
+type BindingSourceImage struct {
+	Path          string `yaml:"path"`
+	NaturalWidth  int    `yaml:"natural_width"`
+	NaturalHeight int    `yaml:"natural_height"`
+}
+
 // BindingSpawn 是進圖／死亡回到此圖時的落點（世界格座標）。
 type BindingSpawn struct {
 	X       int32 `yaml:"x"`
@@ -87,15 +112,19 @@ type BindingPortal struct {
 
 // MapBinding 是一筆版本化綁定（欄位與 COORDINATE-MAPPING.csv 一一對應）。
 type MapBinding struct {
-	BindingID         string          `yaml:"binding_id"`
-	BindingVersion    int             `yaml:"binding_version"`
-	Status            string          `yaml:"status"`
-	SourceKind        string          `yaml:"source_kind"`
-	PipiMapID         string          `yaml:"pipi_map_id"` // 空字串 = CHECK（來源未確認，禁止猜填）
-	InternalMapID     int16           `yaml:"internal_map_id"`
-	Grid              BindingGrid     `yaml:"grid"`
-	Bounds            BindingBounds   `yaml:"bounds"`
-	BoundsVerified    bool            `yaml:"bounds_verified"`
+	BindingID      string        `yaml:"binding_id"`
+	BindingVersion int           `yaml:"binding_version"`
+	Status         string        `yaml:"status"`
+	SourceKind     string        `yaml:"source_kind"`
+	PipiMapID      string        `yaml:"pipi_map_id"` // 空字串 = CHECK（來源未確認，禁止猜填）
+	InternalMapID  int16         `yaml:"internal_map_id"`
+	Grid           BindingGrid   `yaml:"grid"`
+	Bounds         BindingBounds `yaml:"bounds"`
+	BoundsVerified bool          `yaml:"bounds_verified"`
+	// SourceImage 非 nil 時，代表有本機場景圖支撐這個綁定的呈現（像素↔格網見 Grid）。
+	SourceImage *BindingSourceImage `yaml:"source_image"`
+	// CameraClamp：鏡頭要夾在場景圖範圍（art_rect）還是整張內部地圖（map_bounds）。
+	CameraClamp       string          `yaml:"camera_clamp"`
 	WalkMaskSource    string          `yaml:"walk_mask_source"`
 	Spawn             BindingSpawn    `yaml:"spawn"`
 	Portals           []BindingPortal `yaml:"portals"`
@@ -127,6 +156,40 @@ func (b *MapBinding) TileCenterPixel(wx, wy int32) (float64, float64) {
 	px, py := b.WorldToPixel(float64(wx), float64(wy))
 	half := b.Grid.TilePx / 2
 	return px + half, py + half
+}
+
+// SceneRect 回傳場景圖在內部格網上真實覆蓋的封閉區間；沒有 source_image 時 ok=false。
+// 圖面通常只覆蓋地圖的一部分：這裡回傳圖面自己的範圍，不是整張地圖。
+func (b *MapBinding) SceneRect() (BindingBounds, bool) {
+	if b.SourceImage == nil || b.Grid.TilePx <= 0 ||
+		b.SourceImage.NaturalWidth <= 0 || b.SourceImage.NaturalHeight <= 0 {
+		return BindingBounds{}, false
+	}
+	// (0,0) 是圖面左上角像素，(w,h) 是右下角外緣；換成格網後取整到格。
+	x0, y0 := b.PixelToWorld(0, 0)
+	x1, y1 := b.PixelToWorld(float64(b.SourceImage.NaturalWidth), float64(b.SourceImage.NaturalHeight))
+	return BindingBounds{
+		X0: int32(math.Floor(x0)), X1: int32(math.Ceil(x1)) - 1,
+		Y0: int32(math.Floor(y0)), Y1: int32(math.Ceil(y1)) - 1,
+	}, true
+}
+
+// SceneCoveragePercent 回傳場景圖覆蓋這張內部地圖的面積百分比（只算與 bounds 重疊的格）。
+func (b *MapBinding) SceneCoveragePercent() float64 {
+	rect, ok := b.SceneRect()
+	if !ok {
+		return 0
+	}
+	mapTiles := int64(b.Bounds.X1-b.Bounds.X0+1) * int64(b.Bounds.Y1-b.Bounds.Y0+1)
+	if mapTiles <= 0 {
+		return 0
+	}
+	ix0, ix1 := max(rect.X0, b.Bounds.X0), min(rect.X1, b.Bounds.X1)
+	iy0, iy1 := max(rect.Y0, b.Bounds.Y0), min(rect.Y1, b.Bounds.Y1)
+	if ix1 < ix0 || iy1 < iy0 {
+		return 0
+	}
+	return float64(int64(ix1-ix0+1)*int64(iy1-iy0+1)) / float64(mapTiles) * 100
 }
 
 // MapBindingTable 是 data/yaml/map_bindings.yaml 的載入結果。
@@ -163,30 +226,57 @@ func LoadMapBindings(path string) (*MapBindingTable, error) {
 
 	table := &MapBindingTable{
 		MappingVersion: file.MappingVersion,
-		Bindings:       file.Bindings,
 		byInternal:     make(map[int16]*MapBinding, len(file.Bindings)),
 		byPipi:         make(map[string]*MapBinding, len(file.Bindings)),
 		byID:           make(map[string]*MapBinding, len(file.Bindings)),
 	}
 	for _, b := range file.Bindings {
-		if b == nil {
-			continue
-		}
-		if _, dup := table.byInternal[b.InternalMapID]; !dup {
-			table.byInternal[b.InternalMapID] = b
-		}
-		if b.PipiMapID != "" {
-			if _, dup := table.byPipi[b.PipiMapID]; !dup {
-				table.byPipi[b.PipiMapID] = b
-			}
-		}
-		if b.BindingID != "" {
-			if _, dup := table.byID[b.BindingID]; !dup {
-				table.byID[b.BindingID] = b
-			}
-		}
+		table.add(b)
 	}
 	return table, nil
+}
+
+// add 把一筆綁定加進表格與索引（首次出現者為準）。
+func (t *MapBindingTable) add(b *MapBinding) {
+	if b == nil {
+		return
+	}
+	t.Bindings = append(t.Bindings, b)
+	if _, dup := t.byInternal[b.InternalMapID]; !dup {
+		t.byInternal[b.InternalMapID] = b
+	}
+	if b.PipiMapID != "" {
+		if _, dup := t.byPipi[b.PipiMapID]; !dup {
+			t.byPipi[b.PipiMapID] = b
+		}
+	}
+	if b.BindingID != "" {
+		if _, dup := t.byID[b.BindingID]; !dup {
+			t.byID[b.BindingID] = b
+		}
+	}
+}
+
+// UpToVersion 回傳只保留 binding_version <= v 的綁定表，用於按版本回退：
+// v=1 只剩既有基準（例：2005），fallback 試點綁定整批消失，就回到 Whale 原生呈現。
+// v<=0 表示不限制，回傳原表。
+func (t *MapBindingTable) UpToVersion(v int) *MapBindingTable {
+	if v <= 0 {
+		return t
+	}
+	out := &MapBindingTable{
+		MappingVersion: t.MappingVersion,
+		byInternal:     map[int16]*MapBinding{},
+		byPipi:         map[string]*MapBinding{},
+		byID:           map[string]*MapBinding{},
+	}
+	for _, b := range t.Bindings {
+		if b == nil || b.BindingVersion > v {
+			continue
+		}
+		out.add(b)
+	}
+	return out
 }
 
 // Count 回傳綁定筆數。
@@ -250,14 +340,19 @@ func (t *MapBindingTable) Validate(maps *MapDataTable) []BindingProblem {
 		seenID[b.BindingID] = true
 
 		switch b.Status {
-		case BindingStatusCandidate, BindingStatusVerified, BindingStatusBlocked:
+		case BindingStatusCandidate, BindingStatusVerified, BindingStatusBlocked, BindingStatusFallbackCandidate:
 		default:
 			add(b, "unknown_status", b.Status)
 		}
 		switch b.SourceKind {
-		case BindingSourcePipiImage, BindingSourceClassicArt:
+		case BindingSourcePipiImage, BindingSourceClassicArt, BindingSourceLegacyLocalFallback:
 		default:
 			add(b, "unknown_source_kind", b.SourceKind)
+		}
+		switch b.CameraClamp {
+		case BindingCameraArtRect, BindingCameraMapBounds:
+		default:
+			add(b, "unknown_camera_clamp", b.CameraClamp)
 		}
 		switch b.WalkMaskSource {
 		case WalkMaskWhaleTiles, WalkMaskPipiMask:
@@ -272,6 +367,23 @@ func (t *MapBindingTable) Validate(maps *MapDataTable) []BindingProblem {
 		}
 		if b.Status == BindingStatusVerified && b.PipiMapID == "" {
 			add(b, "verified_without_pipi_id", "status=verified 需 pipi_map_id")
+		}
+		// fallback 試點不得冒稱皮皮座標：有 pipi_map_id 就不是 fallback。
+		if b.Status == BindingStatusFallbackCandidate && b.PipiMapID != "" {
+			add(b, "fallback_with_pipi_id", b.PipiMapID)
+		}
+		if b.SourceImage != nil {
+			if b.SourceImage.Path == "" || b.SourceImage.NaturalWidth <= 0 || b.SourceImage.NaturalHeight <= 0 {
+				add(b, "invalid_source_image", fmt.Sprintf("path=%q %dx%d",
+					b.SourceImage.Path, b.SourceImage.NaturalWidth, b.SourceImage.NaturalHeight))
+			} else if rect, ok := b.SceneRect(); ok {
+				if !rect.Overlaps(b.Bounds) {
+					add(b, "scene_art_outside_map", fmt.Sprintf("scene %d..%d/%d..%d", rect.X0, rect.X1, rect.Y0, rect.Y1))
+				} else if !rect.Contains(b.Spawn.X, b.Spawn.Y) {
+					add(b, "spawn_outside_scene_art", fmt.Sprintf("spawn %d,%d scene %d..%d/%d..%d",
+						b.Spawn.X, b.Spawn.Y, rect.X0, rect.X1, rect.Y0, rect.Y1))
+				}
+			}
 		}
 
 		// 內部地圖必須存在，且 bounds 必須與 map_list.yaml 完全一致（綁定不得改圖尺寸）。
