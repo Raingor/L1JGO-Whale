@@ -25,13 +25,18 @@
 #   mapping_version 6（2026-12-26）：batch3 39 筆同型綁定（binding_version 6，9–16 blocks 的較大圖；
 #   與 v3/v4/v5 同一 source_kind/status，rollback_ref=whale_native_tiles；39 圖 Whale 格網全部 MATCH，
 #   map 450 GRID_DIFF 不納入）。
+#   mapping_version 7（2026-12-26）：batch4 8 筆同型綁定（binding_version 7，17–64 blocks 的大圖；
+#   與 v3–v6 同一 source_kind/status，rollback_ref=whale_native_tiles；8 圖 bounds 與 map_list 逐值一致；
+#   map 303（夢幻之島）GRID_DIFF、map 304（沉默洞穴）bounds_mismatch（pipi map 384x256 vs map_list
+#   384x320，主 Agent 裁定 hold）、map 4（亞丁大陸 602 blocks，另批）都不納入 → 0 筆 v7）。
 #   同一張內部地圖可以有多個版本：索引以 binding_version 最大者為準（新取代舊），舊版留在檔案裡
 #   當回退點；Validate 只在「同一張圖、同一版本」重複時才算 duplicate。
-#   回退：L1JGO_MAP_BINDING_VERSION=6（預設）3 張試點 + 17 張 batch1 + 13 張 batch2 + 39 張 batch3；
+#   回退：L1JGO_MAP_BINDING_VERSION=7（預設）3 張試點 + 17 張 batch1 + 13 張 batch2 + 39 張 batch3 + 8 張 batch4；
+#         =6 只剩 3 試點 + 17 batch1 + 13 batch2 + 39 batch3（72 張，batch4 8 張沒有綁定）；
 #         =5 只剩 3 張試點 + 17 張 batch1 + 13 張 batch2（34 張）；
 #         =4 只剩 3 張試點 + 17 張 batch1（20 張）；=3 只剩 3 張試點圖；
 #         =2 回 v2 Classic fallback；=1 只載入 binding_version <= 1（2005 基準），53/63/72 回到 Whale 原生呈現。
-mapping_version: 6
+mapping_version: 7
 bindings:
   # ── mapping_version 1 baseline（現況，未改動行為；本版只補 camera_clamp/source_image 描述） ──
   # 現況基準：Whale 內部地圖 2005（map_list.yaml 名稱「隱藏之谷」），前端以 Classic 場景圖
@@ -5696,3 +5701,670 @@ bindings:
     persistence_impact: 308 沒有 characters 預設位置；沿用同一內部 map id 與同一 bounds（= map.json x0..y1），既有存檔 (x,y,map_id) 不需轉換，bookmarks/map_times 以 map_id 為鍵不變
     rollback_ref: whale_native_tiles
     evidence: "batch3（work/A/round2/batch3e）：map.json id=308 name='Lastabad Dungeon 2F' x0..y1=32704..33023/32768..32959 blocks=15（= L1JGO-Whale/data/yaml/map_list.yaml bounds 一致，320x192）; tilesets: BATCH3E-TILESETS.summary.json 該圖 94 個 atlas（全部 384x384 VP8L，本機 research 已齊，39 圖聯集 532）; edges: BATCH3E-MAPS.csv edges_status=identical_except_check（走位位元與 Whale map/308.txt 有差（BATCH3E-EDGES-CHECK.json，CHECK 未解讀；walk_mask_source=whale_tiles，碰撞權威仍是 Whale）；B 獨立重比 runs/batch3/pipi-edges-check-39.json 相同）; 皮皮 zone: PIPI-ZONES.csv zone=拉斯塔巴德地下洞穴2樓（zone/zone_spawn = 皮皮 manifest zones 原值（zone_source=pipi_manifest_zones, zone_spawn_source=pipi_manifest_zones）；zone=拉斯塔巴德地下洞穴2樓（同 id 另列同義 zone: 地下通道2樓））; zone_spawn=32750,32827（grid_center=False）; runtime spawn: 32750,32827 —— 與皮皮 zone_spawn 同格（pipi edges 與 Whale map 兩邊都可通行）; Whale 進圖點: map 307 (32931,32875) → 308 (32751,32823); map 309 (32758,32836) → 308 (32992,32914)（portal_list 未改，仍為 Whale 權威）; map/308.txt sha256 382062fe6c9b1bce693223936a419178c185a2708e1fc4b0ef290ed86b8d6e35; 授權: work/A/round2/AUTH-20261225.md → 只本機研究、不進 Git、不部署"
+
+  # ── mapping_version 7：batch4 8 張（17–64 blocks）（皮皮公開原生地形；B8 2026-12-26） ──
+  # 共同事實（見 work/A/round2/batch4{a,b,c}/BATCH4?-REPORT.md、work/B/runs/batch4/batch4-facts.json）：
+  #   * 8 圖（4a: 309,480,69,244｜4b: 70,1017｜4c: 0,440）map.json bounds 與 map_list.yaml 逐值一致
+  #     （8/8 MATCH），每圖 18–64 個 pipi block（合計 312）；batch4 9 圖 tileset 聯集 1080
+  #     （本機 research 合計 1796 檔全在，0 缺）。
+  #   * map 303（夢幻之島）A 的 BATCH4 名單是 GRID_DIFF（pipi 384x384 vs Whale 320x320）、
+  #     map 4（亞丁大陸 602 blocks）另批、map 304（沉默洞穴）pipi map.json 32576..32959/32768..33023
+  #     = 384x256 但 map_list.yaml 是 32704..33023 = 384x320（map/304.txt 也只有 256 列；按 map_list
+  #     對位走位位元 41,090/98,304 = 41.8% 不同）→ 主 Agent 裁定 hold：0 筆 v7。
+  #   * edges 比對（BATCH4?-EDGES-CHECK.json；B 獨立重比 runs/batch4/pipi-edges-check-9.json 相同）：
+  #     1 圖 identical（480）；7 圖 identical_except_check（309 走位位元差 4,078 格 / 5.53%，100%
+  #     單向 Whale 多邊；0 走位 3 格；304/69/244/70/440 走位位元 0 差僅高位元差；1017 pipi 多 0x08）
+  #     → walk_mask_source 仍 whale_tiles（碰撞權威是 Whale）。
+  #   * 8 圖在 PIPI-ZONES.csv 都有 zone（0 圖 fallback）→ zone/zone_spawn 一律是皮皮 manifest 原值；
+  #     runtime spawn 需在 pipi edges 與 Whale map/<id>.txt 兩邊都可通行，否則取最近的 dual-passable 格
+  #     （1 圖：70，zone_spawn 32799,32863 → 32811,32871，曼哈頓 20，見 evidence）。
+  #   * 這 8 圖過去沒有 v1–v6 綁定 → rollback_ref=whale_native_tiles（回退 = 不改任何東西的現況）；
+  #     v1 與 v2–v6 全部保留。L1JGO_MAP_BINDING_VERSION=6 只剩 76 筆 / 73 生效（72 圖）；
+  #     =5 只剩 37/34，=4 只剩 24/21，=3 只剩 7/4。
+  - binding_id: b-309-pipi-terrain-0007
+    binding_version: 7
+    status: pilot_import_candidate
+    source_kind: pipi_public_native_terrain_v341
+    pipi_map_id: '309'
+    internal_map_id: 309
+    grid:
+      tile_px: 24   # = pipi_terrain.tile_size（24x24 sprite 格）；投影見 pipi_terrain.projection
+      pixel_origin_x: 0
+      pixel_origin_y: 0
+      origin_world_x: 32704
+      origin_world_y: 32768
+    pipi_terrain:
+      asset_base: research/pipi-native-terrain-v341/
+      revision: '3.4.341'
+      projection: isometric
+      tile_size: 24
+      cell_w: 48
+      cell_h: 24
+      block_cells: 64
+      grid_cells: [384, 192]
+      blocks: [[511, 512], [511, 513], [511, 514], [512, 512], [512, 513], [512, 514], [513, 512], [513, 513], [513, 514], [514, 512], [514, 513], [514, 514], [515, 512], [515, 513], [515, 514], [516, 512], [516, 513], [516, 514]]
+      tileset_count: 96
+      edges_check: identical_except_check
+      zone: 拉斯塔巴德地下洞穴3樓
+      zone_spawn: {x: 32754, y: 32839}
+      license: research_only_no_commercial_no_git
+    bounds:
+      x0: 32704
+      x1: 33087
+      y0: 32768
+      y1: 32959
+    bounds_verified: true
+    camera_clamp: map_bounds
+    walk_mask_source: whale_tiles
+    portals_source: whale_local_fallback
+    npc_pos_source: whale_spawn_list
+    spawn:
+      x: 32754
+      y: 32839
+      heading: 2   # 皮皮無 heading；沿用 Whale 進圖點朝向
+    portals:
+      - kind: cross_map
+        src_x: 32758
+        src_y: 32836
+        dst_map_id: 308
+        dst_x: 32992
+        dst_y: 32914
+        note: '拉斯塔巴德地下洞穴 3樓 → 拉斯塔巴德地下洞穴 2樓（portal_list src 32758,32836）（portals_source=whale_local_fallback；皮皮 portal 欄位 UNKNOWN/CHECK）'
+      - kind: cross_map
+        src_x: 33060
+        src_y: 32882
+        dst_map_id: 320
+        dst_x: 32722
+        dst_y: 32850
+        note: '拉斯塔巴德地下洞穴 3樓 → 狄亞得要塞（portal_list src 33060,32882）（portals_source=whale_local_fallback；皮皮 portal 欄位 UNKNOWN/CHECK）'
+    persistence_impact: 309 沒有 characters 預設位置；沿用同一內部 map id 與同一 bounds（= map.json x0..y1），既有存檔 (x,y,map_id) 不需轉換，bookmarks/map_times 以 map_id 為鍵不變
+    rollback_ref: whale_native_tiles
+    evidence: "batch4（work/A/round2/batch4a）：map.json id=309 name='Lastabad Dungeon 3F' x0..y1=32704..33087/32768..32959 blocks=18（= L1JGO-Whale/data/yaml/map_list.yaml bounds 一致，384x192）; tilesets: BATCH4A-TILESETS.summary.json 該圖 96 個 atlas（全部 384x384 VP8L，本機 research 已齊，batch4 9 圖聯集 1080 / 本機合計 1796）; edges: BATCH4A-MAPS.csv edges_status=identical_except_check（走位位元與 Whale map/309.txt 有差（BATCH4A-EDGES-CHECK.json，CHECK 未解讀；walk_mask_source=whale_tiles，碰撞權威仍是 Whale）；B 獨立重比 runs/batch4/pipi-edges-check-9.json 相同）; 皮皮 zone: PIPI-ZONES.csv zone=拉斯塔巴德地下洞穴3樓（zone/zone_spawn = 皮皮 manifest zones 原值（zone_source=pipi_manifest_zones, zone_spawn_source=pipi_manifest_zones）；zone=拉斯塔巴德地下洞穴3樓（同 id 另列同義 zone: 地下通道3樓））; zone_spawn=32754,32839（grid_center=False）; runtime spawn: 32754,32839 —— 與皮皮 zone_spawn 同格（pipi edges 與 Whale map 兩邊都可通行）; Whale 進圖點: map 308 (32993,32914) → 309 (32757,32836); map 320 (32721,32849) → 309 (33059,32882)（portal_list 未改，仍為 Whale 權威）; map/309.txt sha256 437d70cb8d4acfa746fd866b98a809730b1f9cc555cdb57b788d31273178b4ea; map 304（沉默洞穴）bounds_mismatch hold、map 303 GRID_DIFF、map 4 另批（皆無 v7 綁定）; 授權: work/A/round2/AUTH-20261225.md → 只本機研究、不進 Git、不部署"
+
+  - binding_id: b-480-pipi-terrain-0007
+    binding_version: 7
+    status: pilot_import_candidate
+    source_kind: pipi_public_native_terrain_v341
+    pipi_map_id: '480'
+    internal_map_id: 480
+    grid:
+      tile_px: 24   # = pipi_terrain.tile_size（24x24 sprite 格）；投影見 pipi_terrain.projection
+      pixel_origin_x: 0
+      pixel_origin_y: 0
+      origin_world_x: 32576
+      origin_world_y: 32768
+    pipi_terrain:
+      asset_base: research/pipi-native-terrain-v341/
+      revision: '3.4.341'
+      projection: isometric
+      tile_size: 24
+      cell_w: 48
+      cell_h: 24
+      block_cells: 64
+      grid_cells: [320, 256]
+      blocks: [[509, 513], [509, 514], [510, 512], [510, 513], [510, 514], [510, 515], [511, 512], [511, 513], [511, 514], [511, 515], [512, 512], [512, 513], [512, 514], [512, 515], [513, 512], [513, 513], [513, 514], [513, 515]]
+      tileset_count: 267
+      edges_check: identical
+      zone: 海賊島後半部
+      zone_spawn: {x: 32763, y: 32894}
+      license: research_only_no_commercial_no_git
+    bounds:
+      x0: 32576
+      x1: 32895
+      y0: 32768
+      y1: 33023
+    bounds_verified: true
+    camera_clamp: map_bounds
+    walk_mask_source: whale_tiles
+    portals_source: whale_local_fallback
+    npc_pos_source: whale_spawn_list
+    spawn:
+      x: 32763
+      y: 32894
+      heading: 2   # 皮皮無 heading；沿用 Whale 進圖點朝向
+    portals:
+      - kind: cross_map
+        src_x: 32656
+        src_y: 32863
+        dst_map_id: 440
+        dst_x: 32732
+        dst_y: 32921
+        note: '海賊島後半部 → 海賊島（portal_list src 32656,32863）（portals_source=whale_local_fallback；皮皮 portal 欄位 UNKNOWN/CHECK）'
+      - kind: cross_map
+        src_x: 32656
+        src_y: 32864
+        dst_map_id: 440
+        dst_x: 32732
+        dst_y: 32922
+        note: '海賊島後半部 → 海賊島（portal_list src 32656,32864）（portals_source=whale_local_fallback；皮皮 portal 欄位 UNKNOWN/CHECK）'
+      - kind: cross_map
+        src_x: 32656
+        src_y: 32865
+        dst_map_id: 440
+        dst_x: 32732
+        dst_y: 32923
+        note: '海賊島後半部 → 海賊島（portal_list src 32656,32865）（portals_source=whale_local_fallback；皮皮 portal 欄位 UNKNOWN/CHECK）'
+      - kind: cross_map
+        src_x: 32657
+        src_y: 32944
+        dst_map_id: 440
+        dst_x: 32724
+        dst_y: 33040
+        note: '海賊島後半部 → 海賊島（portal_list src 32657,32944）（portals_source=whale_local_fallback；皮皮 portal 欄位 UNKNOWN/CHECK）'
+      - kind: cross_map
+        src_x: 32657
+        src_y: 32945
+        dst_map_id: 440
+        dst_x: 32724
+        dst_y: 33041
+        note: '海賊島後半部 → 海賊島（portal_list src 32657,32945）（portals_source=whale_local_fallback；皮皮 portal 欄位 UNKNOWN/CHECK）'
+      - kind: cross_map
+        src_x: 32657
+        src_y: 32946
+        dst_map_id: 440
+        dst_x: 32724
+        dst_y: 33042
+        note: '海賊島後半部 → 海賊島（portal_list src 32657,32946）（portals_source=whale_local_fallback；皮皮 portal 欄位 UNKNOWN/CHECK）'
+      - kind: cross_map
+        src_x: 32837
+        src_y: 32839
+        dst_map_id: 481
+        dst_x: 32735
+        dst_y: 32846
+        note: '海賊島後半部 → 卡蜜拉的房間（portal_list src 32837,32839）（portals_source=whale_local_fallback；皮皮 portal 欄位 UNKNOWN/CHECK）'
+      - kind: cross_map
+        src_x: 32837
+        src_y: 32840
+        dst_map_id: 481
+        dst_x: 32735
+        dst_y: 32846
+        note: '海賊島後半部 → 卡蜜拉的房間（portal_list src 32837,32840）（portals_source=whale_local_fallback；皮皮 portal 欄位 UNKNOWN/CHECK）'
+      - kind: cross_map
+        src_x: 32837
+        src_y: 32841
+        dst_map_id: 481
+        dst_x: 32735
+        dst_y: 32846
+        note: '海賊島後半部 → 卡蜜拉的房間（portal_list src 32837,32841）（portals_source=whale_local_fallback；皮皮 portal 欄位 UNKNOWN/CHECK）'
+    persistence_impact: 480 沒有 characters 預設位置；沿用同一內部 map id 與同一 bounds（= map.json x0..y1），既有存檔 (x,y,map_id) 不需轉換，bookmarks/map_times 以 map_id 為鍵不變
+    rollback_ref: whale_native_tiles
+    evidence: "batch4（work/A/round2/batch4a）：map.json id=480 name='Pirate Island Rear' x0..y1=32576..32895/32768..33023 blocks=18（= L1JGO-Whale/data/yaml/map_list.yaml bounds 一致，320x256）; tilesets: BATCH4A-TILESETS.summary.json 該圖 267 個 atlas（全部 384x384 VP8L，本機 research 已齊，batch4 9 圖聯集 1080 / 本機合計 1796）; edges: BATCH4A-MAPS.csv edges_status=identical（走位位元與 Whale map/480.txt 逐格相同；B 獨立重比 runs/batch4/pipi-edges-check-9.json 相同）; 皮皮 zone: PIPI-ZONES.csv zone=海賊島後半部（zone/zone_spawn = 皮皮 manifest zones 原值（zone_source=pipi_manifest_zones, zone_spawn_source=pipi_manifest_zones））; zone_spawn=32763,32894（grid_center=False）; runtime spawn: 32763,32894 —— 與皮皮 zone_spawn 同格（pipi edges 與 Whale map 兩邊都可通行）; Whale 進圖點: map 440 (32725,33040) → 480 (32658,32944); map 440 (32725,33041) → 480 (32658,32945); map 440 (32725,33042) → 480 (32658,32946)（portal_list 未改，仍為 Whale 權威）; map/480.txt sha256 58416e357e5d3db82d5d1e8af05a55dd88b39af78f0a894f566bbddcfd7d6842; map 304（沉默洞穴）bounds_mismatch hold、map 303 GRID_DIFF、map 4 另批（皆無 v7 綁定）; 授權: work/A/round2/AUTH-20261225.md → 只本機研究、不進 Git、不部署"
+
+  - binding_id: b-69-pipi-terrain-0007
+    binding_version: 7
+    status: pilot_import_candidate
+    source_kind: pipi_public_native_terrain_v341
+    pipi_map_id: '69'
+    internal_map_id: 69
+    grid:
+      tile_px: 24   # = pipi_terrain.tile_size（24x24 sprite 格）；投影見 pipi_terrain.projection
+      pixel_origin_x: 0
+      pixel_origin_y: 0
+      origin_world_x: 32512
+      origin_world_y: 32704
+    pipi_terrain:
+      asset_base: research/pipi-native-terrain-v341/
+      revision: '3.4.341'
+      projection: isometric
+      tile_size: 24
+      cell_w: 48
+      cell_h: 24
+      block_cells: 64
+      grid_cells: [320, 320]
+      blocks: [[508, 511], [508, 512], [508, 513], [508, 514], [508, 515], [509, 511], [509, 512], [509, 513], [509, 514], [509, 515], [510, 511], [510, 512], [510, 513], [510, 514], [510, 515], [511, 511], [511, 512], [511, 513], [511, 514], [511, 515], [512, 511], [512, 512], [512, 513], [512, 514], [512, 515]]
+      tileset_count: 211
+      edges_check: identical_except_check
+      zone: 隱藏之谷
+      zone_spawn: {x: 32675, y: 32861}
+      license: research_only_no_commercial_no_git
+    bounds:
+      x0: 32512
+      x1: 32831
+      y0: 32704
+      y1: 33023
+    bounds_verified: true
+    camera_clamp: map_bounds
+    walk_mask_source: whale_tiles
+    portals_source: whale_local_fallback
+    npc_pos_source: whale_spawn_list
+    spawn:
+      x: 32675
+      y: 32861
+      heading: 0   # 皮皮無 heading；沿用 Whale 進圖點朝向（無進圖點 → 0）
+    portals: [] # portal_list.yaml 中 src_map_id=69 的傳送門為 0 筆
+    persistence_impact: 69 沒有 characters 預設位置；沿用同一內部 map id 與同一 bounds（= map.json x0..y1），既有存檔 (x,y,map_id) 不需轉換，bookmarks/map_times 以 map_id 為鍵不變
+    rollback_ref: whale_native_tiles
+    evidence: "batch4（work/A/round2/batch4a）：map.json id=69 name='Hidden Valley' x0..y1=32512..32831/32704..33023 blocks=25（= L1JGO-Whale/data/yaml/map_list.yaml bounds 一致，320x320）; tilesets: BATCH4A-TILESETS.summary.json 該圖 211 個 atlas（全部 384x384 VP8L，本機 research 已齊，batch4 9 圖聯集 1080 / 本機合計 1796）; edges: BATCH4A-MAPS.csv edges_status=identical_except_check（走位位元與 Whale map/69.txt 有差（BATCH4A-EDGES-CHECK.json，CHECK 未解讀；walk_mask_source=whale_tiles，碰撞權威仍是 Whale）；B 獨立重比 runs/batch4/pipi-edges-check-9.json 相同）; 皮皮 zone: PIPI-ZONES.csv zone=隱藏之谷（zone/zone_spawn = 皮皮 manifest zones 原值（zone_source=pipi_manifest_zones, zone_spawn_source=pipi_manifest_zones））; zone_spawn=32675,32861（grid_center=False）; runtime spawn: 32675,32861 —— 與皮皮 zone_spawn 同格（pipi edges 與 Whale map 兩邊都可通行）; Whale 進圖點: portal_list 無（本圖沒有進圖點）（portal_list 未改，仍為 Whale 權威）; map/69.txt sha256 8fbd010ef20531ec914b6ffb2f7f6efb5a6ab336abc9094336e0395bc20c5685; map 304（沉默洞穴）bounds_mismatch hold、map 303 GRID_DIFF、map 4 另批（皆無 v7 綁定）; 授權: work/A/round2/AUTH-20261225.md → 只本機研究、不進 Git、不部署"
+
+  - binding_id: b-244-pipi-terrain-0007
+    binding_version: 7
+    status: pilot_import_candidate
+    source_kind: pipi_public_native_terrain_v341
+    pipi_map_id: '244'
+    internal_map_id: 244
+    grid:
+      tile_px: 24   # = pipi_terrain.tile_size（24x24 sprite 格）；投影見 pipi_terrain.projection
+      pixel_origin_x: 0
+      pixel_origin_y: 0
+      origin_world_x: 32704
+      origin_world_y: 32768
+    pipi_terrain:
+      asset_base: research/pipi-native-terrain-v341/
+      revision: '3.4.341'
+      projection: isometric
+      tile_size: 24
+      cell_w: 48
+      cell_h: 24
+      block_cells: 64
+      grid_cells: [320, 320]
+      blocks: [[511, 512], [511, 513], [511, 514], [511, 515], [511, 516], [512, 512], [512, 513], [512, 514], [512, 515], [512, 516], [513, 512], [513, 513], [513, 514], [513, 515], [513, 516], [514, 512], [514, 513], [514, 514], [514, 515], [514, 516], [515, 512], [515, 513], [515, 514], [515, 515], [515, 516]]
+      tileset_count: 213
+      edges_check: identical_except_check
+      zone: 污染的祝福之地
+      zone_spawn: {x: 32982, y: 32808}
+      license: research_only_no_commercial_no_git
+    bounds:
+      x0: 32704
+      x1: 33023
+      y0: 32768
+      y1: 33087
+    bounds_verified: true
+    camera_clamp: map_bounds
+    walk_mask_source: whale_tiles
+    portals_source: whale_local_fallback
+    npc_pos_source: whale_spawn_list
+    spawn:
+      x: 32982
+      y: 32808
+      heading: 0   # 皮皮無 heading；沿用 Whale 進圖點朝向
+    portals:
+      - kind: door
+        src_x: 32752
+        src_y: 32812
+        dst_map_id: 244
+        dst_x: 32842
+        dst_y: 32917
+        note: '污濁之地 → 同圖傳送點（portal_list src 32752,32812）（portals_source=whale_local_fallback；皮皮 portal 欄位 UNKNOWN/CHECK）'
+      - kind: door
+        src_x: 32752
+        src_y: 32813
+        dst_map_id: 244
+        dst_x: 32842
+        dst_y: 32917
+        note: '污濁之地 → 同圖傳送點（portal_list src 32752,32813）（portals_source=whale_local_fallback；皮皮 portal 欄位 UNKNOWN/CHECK）'
+      - kind: door
+        src_x: 32880
+        src_y: 32907
+        dst_map_id: 244
+        dst_x: 32982
+        dst_y: 32808
+        note: '污濁之地 → 同圖傳送點（portal_list src 32880,32907）（portals_source=whale_local_fallback；皮皮 portal 欄位 UNKNOWN/CHECK）'
+      - kind: door
+        src_x: 32880
+        src_y: 32908
+        dst_map_id: 244
+        dst_x: 32982
+        dst_y: 32808
+        note: '污濁之地 → 同圖傳送點（portal_list src 32880,32908）（portals_source=whale_local_fallback；皮皮 portal 欄位 UNKNOWN/CHECK）'
+    persistence_impact: 244 沒有 characters 預設位置；沿用同一內部 map id 與同一 bounds（= map.json x0..y1），既有存檔 (x,y,map_id) 不需轉換，bookmarks/map_times 以 map_id 為鍵不變
+    rollback_ref: whale_native_tiles
+    evidence: "batch4（work/A/round2/batch4a）：map.json id=244 name=污染的祝福之地 x0..y1=32704..33023/32768..33087 blocks=25（= L1JGO-Whale/data/yaml/map_list.yaml bounds 一致，320x320）; tilesets: BATCH4A-TILESETS.summary.json 該圖 213 個 atlas（全部 384x384 VP8L，本機 research 已齊，batch4 9 圖聯集 1080 / 本機合計 1796）; edges: BATCH4A-MAPS.csv edges_status=identical_except_check（走位位元與 Whale map/244.txt 有差（BATCH4A-EDGES-CHECK.json，CHECK 未解讀；walk_mask_source=whale_tiles，碰撞權威仍是 Whale）；B 獨立重比 runs/batch4/pipi-edges-check-9.json 相同）; 皮皮 zone: PIPI-ZONES.csv zone=污染的祝福之地（zone/zone_spawn = 皮皮 manifest zones 原值（zone_source=pipi_manifest_zones, zone_spawn_source=pipi_manifest_zones））; zone_spawn=32982,32808（grid_center=False）; runtime spawn: 32982,32808 —— 與皮皮 zone_spawn 同格（pipi edges 與 Whale map 兩邊都可通行）; Whale 進圖點: map 244 (32752,32812) → 244 (32842,32917); map 244 (32752,32813) → 244 (32842,32917); map 244 (32880,32907) → 244 (32982,32808)（portal_list 未改，仍為 Whale 權威）; map/244.txt sha256 a0da6b81a120e7b5deebd8dad58bffedea464d97879640a66b8d3bd28db01769; map 304（沉默洞穴）bounds_mismatch hold、map 303 GRID_DIFF、map 4 另批（皆無 v7 綁定）; 授權: work/A/round2/AUTH-20261225.md → 只本機研究、不進 Git、不部署"
+
+  - binding_id: b-70-pipi-terrain-0007
+    binding_version: 7
+    status: pilot_import_candidate
+    source_kind: pipi_public_native_terrain_v341
+    pipi_map_id: '70'
+    internal_map_id: 70
+    grid:
+      tile_px: 24   # = pipi_terrain.tile_size（24x24 sprite 格）；投影見 pipi_terrain.projection
+      pixel_origin_x: 0
+      pixel_origin_y: 0
+      origin_world_x: 32576
+      origin_world_y: 32640
+    pipi_terrain:
+      asset_base: research/pipi-native-terrain-v341/
+      revision: '3.4.341'
+      projection: isometric
+      tile_size: 24
+      cell_w: 48
+      cell_h: 24
+      block_cells: 64
+      grid_cells: [448, 448]
+      blocks: [[509, 510], [509, 511], [509, 512], [509, 513], [509, 514], [509, 515], [509, 516], [510, 510], [510, 511], [510, 512], [510, 513], [510, 514], [510, 515], [510, 516], [511, 510], [511, 511], [511, 512], [511, 513], [511, 514], [511, 515], [511, 516], [512, 510], [512, 511], [512, 512], [512, 513], [512, 514], [512, 515], [512, 516], [513, 510], [513, 511], [513, 512], [513, 513], [513, 514], [513, 515], [513, 516], [514, 510], [514, 511], [514, 512], [514, 513], [514, 514], [514, 515], [514, 516], [515, 510], [515, 511], [515, 512], [515, 513], [515, 514], [515, 515], [515, 516]]
+      tileset_count: 199
+      edges_check: identical_except_check
+      zone: 遺忘之島
+      zone_spawn: {x: 32799, y: 32863}
+      license: research_only_no_commercial_no_git
+    bounds:
+      x0: 32576
+      x1: 33023
+      y0: 32640
+      y1: 33087
+    bounds_verified: true
+    camera_clamp: map_bounds
+    walk_mask_source: whale_tiles
+    portals_source: whale_local_fallback
+    npc_pos_source: whale_spawn_list
+    spawn:
+      x: 32811
+      y: 32871
+      heading: 0   # 皮皮無 heading；沿用 Whale 進圖點朝向
+    portals:
+      - kind: door
+        src_x: 32945
+        src_y: 33012
+        dst_map_id: 70
+        dst_x: 32826
+        dst_y: 32850
+        note: '遺忘之島 → 同圖傳送點（portal_list src 32945,33012）（portals_source=whale_local_fallback；皮皮 portal 欄位 UNKNOWN/CHECK）'
+      - kind: cross_map
+        src_x: 32935
+        src_y: 33058
+        dst_map_id: 84
+        dst_x: 32734
+        dst_y: 32797
+        note: '遺忘之島 → 往海音的船（portal_list src 32935,33058）（portals_source=whale_local_fallback；皮皮 portal 欄位 UNKNOWN/CHECK）'
+      - kind: cross_map
+        src_x: 32936
+        src_y: 33058
+        dst_map_id: 84
+        dst_x: 32734
+        dst_y: 32797
+        note: '遺忘之島 → 往海音的船（portal_list src 32936,33058）（portals_source=whale_local_fallback；皮皮 portal 欄位 UNKNOWN/CHECK）'
+      - kind: cross_map
+        src_x: 32937
+        src_y: 33058
+        dst_map_id: 84
+        dst_x: 32734
+        dst_y: 32797
+        note: '遺忘之島 → 往海音的船（portal_list src 32937,33058）（portals_source=whale_local_fallback；皮皮 portal 欄位 UNKNOWN/CHECK）'
+    persistence_impact: 70 沒有 characters 預設位置；沿用同一內部 map id 與同一 bounds（= map.json x0..y1），既有存檔 (x,y,map_id) 不需轉換，bookmarks/map_times 以 map_id 為鍵不變
+    rollback_ref: whale_native_tiles
+    evidence: "batch4（work/A/round2/batch4b）：map.json id=70 name='Forgotten Island' x0..y1=32576..33023/32640..33087 blocks=49（= L1JGO-Whale/data/yaml/map_list.yaml bounds 一致，448x448）; tilesets: BATCH4B-TILESETS.summary.json 該圖 199 個 atlas（全部 384x384 VP8L，本機 research 已齊，batch4 9 圖聯集 1080 / 本機合計 1796）; edges: BATCH4B-MAPS.csv edges_status=identical_except_check（走位位元與 Whale map/70.txt 有差（BATCH4B-EDGES-CHECK.json，CHECK 未解讀；walk_mask_source=whale_tiles，碰撞權威仍是 Whale）；B 獨立重比 runs/batch4/pipi-edges-check-9.json 相同）; 皮皮 zone: PIPI-ZONES.csv zone=遺忘之島（zone/zone_spawn = 皮皮 manifest zones 原值（zone_source=pipi_manifest_zones, zone_spawn_source=pipi_manifest_zones））; zone_spawn=32799,32863（grid_center=True）; runtime spawn: 32811,32871 —— 皮皮 zone_spawn 不可當 runtime spawn（fallback_reason=pipi_edges_not_passable,whale_tile_not_passable；pipi_passable=False、whale_passable=False）；改用距 zone_spawn 最近、pipi edges 與 Whale 兩邊都可通行的格（曼哈頓距離 20，切比雪夫 12）; Whale 進圖點: map 70 (32945,33012) → 70 (32826,32850); map 84 (32732,32796) → 70 (32936,33057); map 84 (32733,32796) → 70 (32936,33057)（portal_list 未改，仍為 Whale 權威）; map/70.txt sha256 779a24a03cea975c838056d9f7a927aff1a865fd5562344f066cf1eb847a8905; map 304（沉默洞穴）bounds_mismatch hold、map 303 GRID_DIFF、map 4 另批（皆無 v7 綁定）; 授權: work/A/round2/AUTH-20261225.md → 只本機研究、不進 Git、不部署"
+
+  - binding_id: b-1017-pipi-terrain-0007
+    binding_version: 7
+    status: pilot_import_candidate
+    source_kind: pipi_public_native_terrain_v341
+    pipi_map_id: '1017'
+    internal_map_id: 1017
+    grid:
+      tile_px: 24   # = pipi_terrain.tile_size（24x24 sprite 格）；投影見 pipi_terrain.projection
+      pixel_origin_x: 0
+      pixel_origin_y: 0
+      origin_world_x: 32512
+      origin_world_y: 32768
+    pipi_terrain:
+      asset_base: research/pipi-native-terrain-v341/
+      revision: '3.4.341'
+      projection: isometric
+      tile_size: 24
+      cell_w: 48
+      cell_h: 24
+      block_cells: 64
+      grid_cells: [512, 512]
+      blocks: [[508, 515], [508, 516], [508, 517], [508, 518], [509, 514], [509, 515], [509, 516], [509, 517], [509, 518], [509, 519], [510, 513], [510, 514], [510, 515], [510, 516], [510, 517], [510, 518], [510, 519], [511, 512], [511, 513], [511, 514], [511, 515], [511, 516], [511, 517], [511, 518], [511, 519], [512, 513], [512, 514], [512, 515], [512, 516], [512, 517], [512, 518], [512, 519], [513, 513], [513, 514], [513, 515], [513, 516], [513, 517], [513, 518], [513, 519], [514, 514], [514, 515], [514, 516], [514, 517], [514, 518], [514, 519], [515, 515], [515, 516], [515, 517], [515, 518]]
+      tileset_count: 55
+      edges_check: identical_except_check
+      zone: 風龍窟
+      zone_spawn: {x: 32672, y: 33022}
+      license: research_only_no_commercial_no_git
+    bounds:
+      x0: 32512
+      x1: 33023
+      y0: 32768
+      y1: 33279
+    bounds_verified: true
+    camera_clamp: map_bounds
+    walk_mask_source: whale_tiles
+    portals_source: whale_local_fallback
+    npc_pos_source: whale_spawn_list
+    spawn:
+      x: 32672
+      y: 33022
+      heading: 0   # 皮皮無 heading；沿用 Whale 進圖點朝向（無進圖點 → 0）
+    portals: [] # portal_list.yaml 中 src_map_id=1017 的傳送門為 0 筆
+    persistence_impact: 1017 沒有 characters 預設位置；沿用同一內部 map id 與同一 bounds（= map.json x0..y1），既有存檔 (x,y,map_id) 不需轉換，bookmarks/map_times 以 map_id 為鍵不變
+    rollback_ref: whale_native_tiles
+    evidence: "batch4（work/A/round2/batch4b）：map.json id=1017 name='Lindvior Habitat' x0..y1=32512..33023/32768..33279 blocks=49（= L1JGO-Whale/data/yaml/map_list.yaml bounds 一致，512x512）; tilesets: BATCH4B-TILESETS.summary.json 該圖 55 個 atlas（全部 384x384 VP8L，本機 research 已齊，batch4 9 圖聯集 1080 / 本機合計 1796）; edges: BATCH4B-MAPS.csv edges_status=identical_except_check（走位位元與 Whale map/1017.txt 有差（BATCH4B-EDGES-CHECK.json，CHECK 未解讀；walk_mask_source=whale_tiles，碰撞權威仍是 Whale）；B 獨立重比 runs/batch4/pipi-edges-check-9.json 相同）; 皮皮 zone: PIPI-ZONES.csv zone=風龍窟（zone/zone_spawn = 皮皮 manifest zones 原值（zone_source=pipi_manifest_zones, zone_spawn_source=pipi_manifest_zones））; zone_spawn=32672,33022（grid_center=False）; runtime spawn: 32672,33022 —— 與皮皮 zone_spawn 同格（pipi edges 與 Whale map 兩邊都可通行）; Whale 進圖點: portal_list 無（本圖沒有進圖點）（portal_list 未改，仍為 Whale 權威）; map/1017.txt sha256 2b94fbb0642036cd5eaf4e5cff93f177d206aac9168a2b4d743d4a3bf080aa90; map 304（沉默洞穴）bounds_mismatch hold、map 303 GRID_DIFF、map 4 另批（皆無 v7 綁定）; 授權: work/A/round2/AUTH-20261225.md → 只本機研究、不進 Git、不部署"
+
+  - binding_id: b-0-pipi-terrain-0007
+    binding_version: 7
+    status: pilot_import_candidate
+    source_kind: pipi_public_native_terrain_v341
+    pipi_map_id: '0'
+    internal_map_id: 0
+    grid:
+      tile_px: 24   # = pipi_terrain.tile_size（24x24 sprite 格）；投影見 pipi_terrain.projection
+      pixel_origin_x: 0
+      pixel_origin_y: 0
+      origin_world_x: 32256
+      origin_world_y: 32768
+    pipi_terrain:
+      asset_base: research/pipi-native-terrain-v341/
+      revision: '3.4.341'
+      projection: isometric
+      tile_size: 24
+      cell_w: 48
+      cell_h: 24
+      block_cells: 64
+      grid_cells: [512, 512]
+      blocks: [[504, 512], [504, 513], [504, 514], [504, 515], [504, 516], [504, 517], [504, 518], [504, 519], [505, 512], [505, 513], [505, 514], [505, 515], [505, 516], [505, 517], [505, 518], [505, 519], [506, 512], [506, 513], [506, 514], [506, 515], [506, 516], [506, 517], [506, 518], [506, 519], [507, 512], [507, 513], [507, 514], [507, 515], [507, 516], [507, 517], [507, 518], [507, 519], [508, 512], [508, 513], [508, 514], [508, 515], [508, 516], [508, 517], [508, 518], [508, 519], [509, 512], [509, 513], [509, 514], [509, 515], [509, 516], [509, 517], [509, 518], [509, 519], [510, 512], [510, 513], [510, 514], [510, 515], [510, 516], [510, 517], [510, 518], [510, 519], [511, 512], [511, 513], [511, 514], [511, 515], [511, 516], [511, 517], [511, 518], [511, 519]]
+      tileset_count: 471
+      edges_check: identical_except_check
+      zone: 說話之島
+      zone_spawn: {x: 32580, y: 32932}
+      license: research_only_no_commercial_no_git
+    bounds:
+      x0: 32256
+      x1: 32767
+      y0: 32768
+      y1: 33279
+    bounds_verified: true
+    camera_clamp: map_bounds
+    walk_mask_source: whale_tiles
+    portals_source: whale_local_fallback
+    npc_pos_source: whale_spawn_list
+    spawn:
+      x: 32580
+      y: 32932
+      heading: 4   # 皮皮無 heading；沿用 Whale 進圖點朝向
+    portals:
+      - kind: cross_map
+        src_x: 32477
+        src_y: 32851
+        dst_map_id: 1
+        dst_x: 32669
+        dst_y: 32802
+        note: '[新版] 說話之島 → 冒險洞窟 1樓（portal_list src 32477,32851）（portals_source=whale_local_fallback；皮皮 portal 欄位 UNKNOWN/CHECK）'
+      - kind: cross_map
+        src_x: 32510
+        src_y: 32863
+        dst_map_id: 3
+        dst_x: 32675
+        dst_y: 32814
+        note: '[新版] 說話之島 → 甘特之屋（portal_list src 32510,32863）（portals_source=whale_local_fallback；皮皮 portal 欄位 UNKNOWN/CHECK）'
+      - kind: cross_map
+        src_x: 32630
+        src_y: 32983
+        dst_map_id: 5
+        dst_x: 32733
+        dst_y: 32797
+        note: '[新版] 說話之島 → 說話之島往古魯丁的船（portal_list src 32630,32983）（portals_source=whale_local_fallback；皮皮 portal 欄位 UNKNOWN/CHECK）'
+      - kind: cross_map
+        src_x: 32631
+        src_y: 32983
+        dst_map_id: 5
+        dst_x: 32733
+        dst_y: 32797
+        note: '[新版] 說話之島 → 說話之島往古魯丁的船（portal_list src 32631,32983）（portals_source=whale_local_fallback；皮皮 portal 欄位 UNKNOWN/CHECK）'
+      - kind: cross_map
+        src_x: 32632
+        src_y: 32983
+        dst_map_id: 5
+        dst_x: 32733
+        dst_y: 32797
+        note: '[新版] 說話之島 → 說話之島往古魯丁的船（portal_list src 32632,32983）（portals_source=whale_local_fallback；皮皮 portal 欄位 UNKNOWN/CHECK）'
+      - kind: cross_map
+        src_x: 32600
+        src_y: 32931
+        dst_map_id: 16384
+        dst_x: 32745
+        dst_y: 32803
+        note: '[新版] 說話之島 → 旅館房間（portal_list src 32600,32931）（portals_source=whale_local_fallback；皮皮 portal 欄位 UNKNOWN/CHECK）'
+    persistence_impact: 0 沒有 characters 預設位置；沿用同一內部 map id 與同一 bounds（= map.json x0..y1），既有存檔 (x,y,map_id) 不需轉換，bookmarks/map_times 以 map_id 為鍵不變
+    rollback_ref: whale_native_tiles
+    evidence: "batch4（work/A/round2/batch4c）：map.json id=0 name='Talking Island' x0..y1=32256..32767/32768..33279 blocks=64（= L1JGO-Whale/data/yaml/map_list.yaml bounds 一致，512x512）; tilesets: BATCH4C-TILESETS.summary.json 該圖 471 個 atlas（全部 384x384 VP8L，本機 research 已齊，batch4 9 圖聯集 1080 / 本機合計 1796）; edges: BATCH4C-MAPS.csv edges_status=identical_except_check（走位位元與 Whale map/0.txt 有差（BATCH4C-EDGES-CHECK.json，CHECK 未解讀；walk_mask_source=whale_tiles，碰撞權威仍是 Whale）；B 獨立重比 runs/batch4/pipi-edges-check-9.json 相同）; 皮皮 zone: PIPI-ZONES.csv zone=說話之島（zone/zone_spawn = 皮皮 manifest zones 原值（zone_source=pipi_manifest_zones, zone_spawn_source=pipi_manifest_zones）；zone=說話之島（同 id 另列同義 zone: 說話之島（狩獵區）, 說話之島周邊, 說話之島－北島, 說話之島港口））; zone_spawn=32580,32932（grid_center=False）; runtime spawn: 32580,32932 —— 與皮皮 zone_spawn 同格（pipi edges 與 Whale map 兩邊都可通行）; Whale 進圖點: map 1 (32669,32802) → 0 (32477,32853); map 3 (32675,32815) → 0 (32509,32865); map 5 (32733,32796) → 0 (32631,32982)（portal_list 未改，仍為 Whale 權威）; map/0.txt sha256 60e5cad289213ce39ba4616cc5a10109efa161dab4a83c795b7eafbbad228547; map 304（沉默洞穴）bounds_mismatch hold、map 303 GRID_DIFF、map 4 另批（皆無 v7 綁定）; 授權: work/A/round2/AUTH-20261225.md → 只本機研究、不進 Git、不部署"
+
+  - binding_id: b-440-pipi-terrain-0007
+    binding_version: 7
+    status: pilot_import_candidate
+    source_kind: pipi_public_native_terrain_v341
+    pipi_map_id: '440'
+    internal_map_id: 440
+    grid:
+      tile_px: 24   # = pipi_terrain.tile_size（24x24 sprite 格）；投影見 pipi_terrain.projection
+      pixel_origin_x: 0
+      pixel_origin_y: 0
+      origin_world_x: 32256
+      origin_world_y: 32768
+    pipi_terrain:
+      asset_base: research/pipi-native-terrain-v341/
+      revision: '3.4.341'
+      projection: isometric
+      tile_size: 24
+      cell_w: 48
+      cell_h: 24
+      block_cells: 64
+      grid_cells: [512, 512]
+      blocks: [[504, 512], [504, 513], [504, 514], [504, 515], [504, 516], [504, 517], [504, 518], [504, 519], [505, 512], [505, 513], [505, 514], [505, 515], [505, 516], [505, 517], [505, 518], [505, 519], [506, 512], [506, 513], [506, 514], [506, 515], [506, 516], [506, 517], [506, 518], [506, 519], [507, 512], [507, 513], [507, 514], [507, 515], [507, 516], [507, 517], [507, 518], [507, 519], [508, 512], [508, 513], [508, 514], [508, 515], [508, 516], [508, 517], [508, 518], [508, 519], [509, 512], [509, 513], [509, 514], [509, 515], [509, 516], [509, 517], [509, 518], [509, 519], [510, 512], [510, 513], [510, 514], [510, 515], [510, 516], [510, 517], [510, 518], [510, 519], [511, 512], [511, 513], [511, 514], [511, 515], [511, 516], [511, 517], [511, 518], [511, 519]]
+      tileset_count: 477
+      edges_check: identical_except_check
+      zone: 海賊島港口
+      zone_spawn: {x: 32508, y: 33024}
+      license: research_only_no_commercial_no_git
+    bounds:
+      x0: 32256
+      x1: 32767
+      y0: 32768
+      y1: 33279
+    bounds_verified: true
+    camera_clamp: map_bounds
+    walk_mask_source: whale_tiles
+    portals_source: whale_local_fallback
+    npc_pos_source: whale_spawn_list
+    spawn:
+      x: 32508
+      y: 33024
+      heading: 2   # 皮皮無 heading；沿用 Whale 進圖點朝向
+    portals:
+      - kind: cross_map
+        src_x: 32524
+        src_y: 33134
+        dst_map_id: 441
+        dst_x: 32679
+        dst_y: 32862
+        note: '海賊島 → 海賊島地監 1樓（portal_list src 32524,33134）（portals_source=whale_local_fallback；皮皮 portal 欄位 UNKNOWN/CHECK）'
+      - kind: cross_map
+        src_x: 32524
+        src_y: 33135
+        dst_map_id: 441
+        dst_x: 32679
+        dst_y: 32862
+        note: '海賊島 → 海賊島地監 1樓（portal_list src 32524,33135）（portals_source=whale_local_fallback；皮皮 portal 欄位 UNKNOWN/CHECK）'
+      - kind: cross_map
+        src_x: 32524
+        src_y: 33136
+        dst_map_id: 441
+        dst_x: 32679
+        dst_y: 32862
+        note: '海賊島 → 海賊島地監 1樓（portal_list src 32524,33136）（portals_source=whale_local_fallback；皮皮 portal 欄位 UNKNOWN/CHECK）'
+      - kind: cross_map
+        src_x: 32536
+        src_y: 32888
+        dst_map_id: 441
+        dst_x: 32738
+        dst_y: 32738
+        note: '海賊島 → 海賊島地監 1樓（portal_list src 32536,32888）（portals_source=whale_local_fallback；皮皮 portal 欄位 UNKNOWN/CHECK）'
+      - kind: cross_map
+        src_x: 32537
+        src_y: 32888
+        dst_map_id: 441
+        dst_x: 32738
+        dst_y: 32738
+        note: '海賊島 → 海賊島地監 1樓（portal_list src 32537,32888）（portals_source=whale_local_fallback；皮皮 portal 欄位 UNKNOWN/CHECK）'
+      - kind: cross_map
+        src_x: 32538
+        src_y: 32888
+        dst_map_id: 441
+        dst_x: 32738
+        dst_y: 32738
+        note: '海賊島 → 海賊島地監 1樓（portal_list src 32538,32888）（portals_source=whale_local_fallback；皮皮 portal 欄位 UNKNOWN/CHECK）'
+      - kind: cross_map
+        src_x: 32296
+        src_y: 33087
+        dst_map_id: 446
+        dst_x: 32735
+        dst_y: 32795
+        note: '海賊島 → 往隱藏之港的船（portal_list src 32296,33087）（portals_source=whale_local_fallback；皮皮 portal 欄位 UNKNOWN/CHECK）'
+      - kind: cross_map
+        src_x: 32297
+        src_y: 33087
+        dst_map_id: 446
+        dst_x: 32735
+        dst_y: 32795
+        note: '海賊島 → 往隱藏之港的船（portal_list src 32297,33087）（portals_source=whale_local_fallback；皮皮 portal 欄位 UNKNOWN/CHECK）'
+      - kind: cross_map
+        src_x: 32298
+        src_y: 33087
+        dst_map_id: 446
+        dst_x: 32735
+        dst_y: 32795
+        note: '海賊島 → 往隱藏之港的船（portal_list src 32298,33087）（portals_source=whale_local_fallback；皮皮 portal 欄位 UNKNOWN/CHECK）'
+      - kind: cross_map
+        src_x: 32725
+        src_y: 33040
+        dst_map_id: 480
+        dst_x: 32658
+        dst_y: 32944
+        note: '海賊島 → 海賊島後半部（portal_list src 32725,33040）（portals_source=whale_local_fallback；皮皮 portal 欄位 UNKNOWN/CHECK）'
+      - kind: cross_map
+        src_x: 32725
+        src_y: 33041
+        dst_map_id: 480
+        dst_x: 32658
+        dst_y: 32945
+        note: '海賊島 → 海賊島後半部（portal_list src 32725,33041）（portals_source=whale_local_fallback；皮皮 portal 欄位 UNKNOWN/CHECK）'
+      - kind: cross_map
+        src_x: 32725
+        src_y: 33042
+        dst_map_id: 480
+        dst_x: 32658
+        dst_y: 32946
+        note: '海賊島 → 海賊島後半部（portal_list src 32725,33042）（portals_source=whale_local_fallback；皮皮 portal 欄位 UNKNOWN/CHECK）'
+      - kind: cross_map
+        src_x: 32733
+        src_y: 32921
+        dst_map_id: 480
+        dst_x: 32657
+        dst_y: 32863
+        note: '海賊島 → 海賊島後半部（portal_list src 32733,32921）（portals_source=whale_local_fallback；皮皮 portal 欄位 UNKNOWN/CHECK）'
+      - kind: cross_map
+        src_x: 32733
+        src_y: 32922
+        dst_map_id: 480
+        dst_x: 32657
+        dst_y: 32864
+        note: '海賊島 → 海賊島後半部（portal_list src 32733,32922）（portals_source=whale_local_fallback；皮皮 portal 欄位 UNKNOWN/CHECK）'
+      - kind: cross_map
+        src_x: 32733
+        src_y: 32923
+        dst_map_id: 480
+        dst_x: 32657
+        dst_y: 32865
+        note: '海賊島 → 海賊島後半部（portal_list src 32733,32923）（portals_source=whale_local_fallback；皮皮 portal 欄位 UNKNOWN/CHECK）'
+    persistence_impact: 440 沒有 characters 預設位置；沿用同一內部 map id 與同一 bounds（= map.json x0..y1），既有存檔 (x,y,map_id) 不需轉換，bookmarks/map_times 以 map_id 為鍵不變
+    rollback_ref: whale_native_tiles
+    evidence: "batch4（work/A/round2/batch4c）：map.json id=440 name='Pirate Island' x0..y1=32256..32767/32768..33279 blocks=64（= L1JGO-Whale/data/yaml/map_list.yaml bounds 一致，512x512）; tilesets: BATCH4C-TILESETS.summary.json 該圖 477 個 atlas（全部 384x384 VP8L，本機 research 已齊，batch4 9 圖聯集 1080 / 本機合計 1796）; edges: BATCH4C-MAPS.csv edges_status=identical_except_check（走位位元與 Whale map/440.txt 有差（BATCH4C-EDGES-CHECK.json，CHECK 未解讀；walk_mask_source=whale_tiles，碰撞權威仍是 Whale）；B 獨立重比 runs/batch4/pipi-edges-check-9.json 相同）; 皮皮 zone: PIPI-ZONES.csv zone=海賊島港口（zone/zone_spawn = 皮皮 manifest zones 原值（zone_source=pipi_manifest_zones, zone_spawn_source=pipi_manifest_zones））; zone_spawn=32508,33024（grid_center=False）; runtime spawn: 32508,33024 —— 與皮皮 zone_spawn 同格（pipi edges 與 Whale map 兩邊都可通行）; Whale 進圖點: map 441 (32678,32861) → 440 (32522,33135); map 441 (32679,32861) → 440 (32522,33135); map 441 (32680,32861) → 440 (32522,33135)（portal_list 未改，仍為 Whale 權威）; map/440.txt sha256 a2e656521ca3fd382d73f036083fc88578b1d79953043d1cafe563314206474f; map 304（沉默洞穴）bounds_mismatch hold、map 303 GRID_DIFF、map 4 另批（皆無 v7 綁定）; 授權: work/A/round2/AUTH-20261225.md → 只本機研究、不進 Git、不部署"
