@@ -4698,8 +4698,10 @@ maps:
       name: 沉默洞穴
       start_x: 32576
       end_x: 32959
-      start_y: 32704
-      end_y: 33023
+      start_y: 32768   # 原 32704：map/304.txt 只有 256 列（384x256），LoadMapData 把列 0 錨在 start_y；
+      end_y: 33023     # 32704 會讓走位資料整體上移 64 格（與皮皮世界座標 41.8% 不符）→ 對齊 tile 檔。
+      # 稽核：map_list 內本圖所有實體（spawn_list 174 筆 x/y/locx/locy、portal_list 6 筆、teleport_list 17 筆）
+      # 在 map 304 上的 y 最小 32782（spawn）/32790（locy1）/32802（portal src）/32803（portal dst）→ 皆 >= 32768。
       monster_amount: 1
       drop_rate: 1
       underwater: false

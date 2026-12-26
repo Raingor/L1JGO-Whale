@@ -50,6 +50,7 @@ def block_key(bx, by):
 def map_entry(binding, map_name):
     t = binding["pipi_terrain"]
     b = binding["bounds"]
+    render = t.get("render_bounds") or b
     return {
         "bindingId": binding["binding_id"],
         "bindingVersion": int(binding["binding_version"]),
@@ -60,6 +61,10 @@ def map_entry(binding, map_name):
         "zone": t["zone"],
         "zoneSpawn": {"x": int(t["zone_spawn"]["x"]), "y": int(t["zone_spawn"]["y"])},
         "bounds": {k: int(b[k]) for k in ("x0", "x1", "y0", "y1")},
+        # bounds 永遠是 Whale map_list bounds（伺服器走位/邊界權威）；renderBounds 是皮皮 map.json 自己的
+        # 格網範圍（policy=equal_to_map_bounds 時與 bounds 相同）。兩者關係寫在 boundsPolicy。
+        "renderBounds": {k: int(render[k]) for k in ("x0", "x1", "y0", "y1")},
+        "boundsPolicy": t.get("bounds_policy") or "equal_to_map_bounds",
         "cells": [int(t["grid_cells"][0]), int(t["grid_cells"][1])],
         "blocks": [[int(p[0]), int(p[1])] for p in t["blocks"]],
         "blockCells": int(t["block_cells"]),
@@ -122,8 +127,20 @@ def build(frontend_root, max_binding_version=0):
         # 投影常數不得被改成「可拉伸」的形狀。
         if e["projection"] != "isometric" or e["cellPx"] != [2 * e["tileSize"], e["tileSize"]]:
             raise ValueError(f"map {map_id}: 投影常數不符（{e['projection']} {e['cellPx']}）")
-        if e["cells"] != [e["bounds"]["x1"] - e["bounds"]["x0"] + 1, e["bounds"]["y1"] - e["bounds"]["y0"] + 1]:
-            raise ValueError(f"map {map_id}: cells 與 bounds 不一致")
+        rb, bb, pol = e["renderBounds"], e["bounds"], e["boundsPolicy"]
+        if e["cells"] != [rb["x1"] - rb["x0"] + 1, rb["y1"] - rb["y0"] + 1]:
+            raise ValueError(f"map {map_id}: cells 與 renderBounds 不一致")
+        if pol == "equal_to_map_bounds":
+            if rb != bb:
+                raise ValueError(f"map {map_id}: equal_to_map_bounds 但 renderBounds != bounds")
+        elif pol == "pipi_render_within_map_bounds":
+            if not (rb["x0"] >= bb["x0"] and rb["x1"] <= bb["x1"] and rb["y0"] >= bb["y0"] and rb["y1"] <= bb["y1"]):
+                raise ValueError(f"map {map_id}: pipi_render_within_map_bounds 但 renderBounds 不在 bounds 内")
+        elif pol == "pipi_render_covers_map_bounds":
+            if not (rb["x0"] <= bb["x0"] and rb["x1"] >= bb["x1"] and rb["y0"] <= bb["y0"] and rb["y1"] >= bb["y1"]):
+                raise ValueError(f"map {map_id}: pipi_render_covers_map_bounds 但 renderBounds 未覆蓋 bounds")
+        else:
+            raise ValueError(f"map {map_id}: 未知 bounds_policy {pol!r}")
         if e["license"] != "research_only_no_commercial_no_git":
             raise ValueError(f"map {map_id}: 授權標註必須是 research_only_no_commercial_no_git")
         entries[map_id] = e
@@ -168,9 +185,12 @@ def check_assets(assets_root, entries):
         if int(mj.get("id", -1)) != int(e["pipiMapId"]):
             problems.append(f"map {map_id}: map.json id={mj.get('id')} != pipi_map_id {e['pipiMapId']}")
         got_bounds = [int(mj["x0"]), int(mj["y0"]), int(mj["x1"]), int(mj["y1"])]
-        want_bounds = [e["bounds"]["x0"], e["bounds"]["y0"], e["bounds"]["x1"], e["bounds"]["y1"]]
+        want_bounds = [e["renderBounds"]["x0"], e["renderBounds"]["y0"],
+                       e["renderBounds"]["x1"], e["renderBounds"]["y1"]]
         if got_bounds != want_bounds:
-            problems.append(f"map {map_id}: map.json bounds {got_bounds} != 綁定 {want_bounds}")
+            problems.append(f"map {map_id}: map.json bounds {got_bounds} != renderBounds {want_bounds}")
+        if [int(mj["x1"]) - int(mj["x0"]) + 1, int(mj["y1"]) - int(mj["y0"]) + 1] != e["cells"]:
+            problems.append(f"map {map_id}: map.json 格數 != 綁定 cells {e['cells']}")
         got_blocks = sorted([[int(b[0]), int(b[1])] for b in mj["blocks"]])
         want_blocks = sorted(e["blocks"])
         if got_blocks != want_blocks:

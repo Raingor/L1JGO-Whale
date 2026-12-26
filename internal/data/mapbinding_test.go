@@ -451,11 +451,11 @@ func TestUpToVersionRollbackDropsFallbackBindings(t *testing.T) {
 		t.Fatalf("LoadMapBindings(出貨檔) error = %v", err)
 	}
 	full := table.Count()
-	if full < 84 {
-		t.Fatalf("出貨綁定應含 2005 基準 + 3 筆 v2 fallback + 3 筆 v3 皮皮原生地形 + 17 筆 v4 batch1 + 13 筆 v5 batch2 + 39 筆 v6 batch3 + 8 筆 v7 batch4，實際 %d 筆", full)
+	if full < 90 {
+		t.Fatalf("出貨綁定應含 2005 基準 + 3 筆 v2 fallback + 3 筆 v3 皮皮原生地形 + 17 筆 v4 batch1 + 13 筆 v5 batch2 + 39 筆 v6 batch3 + 8 筆 v7 batch4 + 6 筆 v8 batch5，實際 %d 筆", full)
 	}
-	if table.ActiveCount() != 81 {
-		t.Fatalf("實際生效的綁定應為 81 筆（2005 + 53/63/72 最高版 + 17 張 batch1 + 13 張 batch2 + 39 張 batch3 + 8 張 batch4），得到 %d", table.ActiveCount())
+	if table.ActiveCount() != 87 {
+		t.Fatalf("實際生效的綁定應為 87 筆（2005 + 53/63/72 最高版 + 17 張 batch1 + 13 張 batch2 + 39 張 batch3 + 8 張 batch4 + 6 張 batch5），得到 %d", table.ActiveCount())
 	}
 	rolled := table.UpToVersion(1)
 	if rolled.ByInternalMap(2005) == nil {
@@ -553,8 +553,24 @@ func TestUpToVersionRollbackDropsFallbackBindings(t *testing.T) {
 			t.Fatalf("UpToVersion(6) 後 batch4 map %d 仍被綁定（binding_version=%d），應只剩 72 圖", id, b.BindingVersion)
 		}
 	}
-	if got := table.UpToVersion(7); got.Count() != full || got.ActiveCount() != table.ActiveCount() {
-		t.Fatalf("UpToVersion(7) 應等於完整表（%d/%d），得到 %d/%d",
+	// v7 切片：回到 batch5 上線前的狀態（84 筆 / 81 筆生效 = 80 圖），batch5 6 張全部沒有綁定。
+	if got := table.UpToVersion(7); got.Count() != 84 || got.ActiveCount() != 81 {
+		t.Fatalf("UpToVersion(7) 應剩 84 筆綁定 / 81 筆生效（2005 + 3 v3 + 17 batch1 + 13 batch2 + 39 batch3 + 8 batch4，不含 6 筆 v8），得到 %d/%d",
+			got.Count(), got.ActiveCount())
+	}
+	v7 := table.UpToVersion(7)
+	for _, id := range []int16{309, 480, 0, 440} {
+		if b := v7.ByInternalMap(id); b == nil || b.BindingVersion != 7 {
+			t.Fatalf("UpToVersion(7) 的 batch4 map %d 應為 v7 綁定，實際 %+v", id, b)
+		}
+	}
+	for _, id := range []int16{304, 25, 26, 27, 303, 450} {
+		if b := v7.ByInternalMap(id); b != nil {
+			t.Fatalf("UpToVersion(7) 後 batch5 map %d 仍被綁定（binding_version=%d），應只剩 80 圖", id, b.BindingVersion)
+		}
+	}
+	if got := table.UpToVersion(8); got.Count() != full || got.ActiveCount() != table.ActiveCount() {
+		t.Fatalf("UpToVersion(8) 應等於完整表（%d/%d），得到 %d/%d",
 			full, table.ActiveCount(), got.Count(), got.ActiveCount())
 	}
 }
@@ -593,8 +609,8 @@ func TestShippedFallbackBindingsCoverPilotMaps(t *testing.T) {
 	if err != nil {
 		t.Fatalf("LoadMapBindings(出貨檔) error = %v", err)
 	}
-	if full.MappingVersion != 7 {
-		t.Fatalf("mapping_version = %d，應為 7（v7 = 加上 batch4 8 張）", full.MappingVersion)
+	if full.MappingVersion != 8 {
+		t.Fatalf("mapping_version = %d，應為 8（v8 = 加上 batch5 6 張）", full.MappingVersion)
 	}
 	table := full.UpToVersion(2)
 	maps, err := LoadMapData(filepath.Join(yamlDir, "map_list.yaml"), filepath.Join("..", "..", "map"))
@@ -918,10 +934,13 @@ func TestShippedPipiTerrainBindingsCoverBatch1Maps(t *testing.T) {
 			t.Fatalf("map %d 的 runtime spawn %d,%d 不在任何 pipi block 内", mapID, b.Spawn.X, b.Spawn.Y)
 		}
 	}
-	// 25/26/27 是 GRID_DIFF（Whale 格網大於 128x128）→ 本輪保留 CHECK，不得硬套 Whale 尺寸建綁定。
+	// 25/26/27 是 GRID_DIFF（Whale 格網大於 128x128）→ v4 不硬套 Whale 尺寸建綁定；
+	// v8（batch5）才以 bounds_policy=pipi_render_within_map_bounds 綁（差異區走位 0 格，見 batch5 測試）。
 	for _, id := range []int16{25, 26, 27} {
-		if b := table.ByInternalMap(id); b != nil {
-			t.Fatalf("GRID_DIFF 的 map %d 不應有綁定，得到 %s（v%d）", id, b.BindingID, b.BindingVersion)
+		for _, b := range table.Bindings {
+			if b.InternalMapID == id && b.BindingVersion <= 4 {
+				t.Fatalf("GRID_DIFF 的 map %d 不得有 v<=4 綁定，得到 %s（v%d）", id, b.BindingID, b.BindingVersion)
+			}
 		}
 	}
 	// batch1 全部不得有 spawn_not_passable（46/47/48/81 的 runtime spawn 必须是 dual-passable 選出的）。
@@ -1263,10 +1282,13 @@ func TestShippedPipiTerrainBindingsCoverBatch3Maps(t *testing.T) {
 			}
 		}
 	}
-	// map 450（拉斯塔巴德正門）是 A 的 GRID_DIFF_excluded（pipi 256x192 vs Whale 192x192）→ 不得綁定。
+	// map 450（拉斯塔巴德正門）是 A 的 GRID_DIFF_excluded（pipi 256x192 vs Whale 192x192）→ v6 不得綁定
+	// （v8（batch5）才以 bounds_policy=pipi_render_covers_map_bounds 綁，見 batch5 測試）。
 	for _, id := range []int16{450} {
-		if b := table.ByInternalMap(id); b != nil {
-			t.Fatalf("map %d 是 GRID_DIFF 排除圖，不得有綁定（得到 %s v%d）", id, b.BindingID, b.BindingVersion)
+		for _, b := range table.Bindings {
+			if b.InternalMapID == id && b.BindingVersion <= 6 {
+				t.Fatalf("map %d 是 GRID_DIFF 排除圖，不得有 v<=6 綁定（得到 %s v%d）", id, b.BindingID, b.BindingVersion)
+			}
 		}
 	}
 	// batch3 綁定不得有 spawn_not_passable / spawn_outside_terrain。
@@ -1418,16 +1440,17 @@ func TestShippedPipiTerrainBindingsCoverBatch4Maps(t *testing.T) {
 		}
 	}
 	// map 304（沉默洞穴）bounds_mismatch（pipi map 384x256 vs map_list 384x320，主 Agent 裁定 hold）、
-	// map 303（GRID_DIFF）、map 4（602 blocks，另批）→ 都不得有綁定（含 v7）。
+	// map 303（GRID_DIFF）、map 304（bounds_mismatch）、map 4（602 blocks，另批）→ 都不得有 v7 綁定。
+	// （304/303 由 batch5（v8）解掉：304 修 map_list start_y、303 用 bounds_policy，見 batch5 測試。）
 	for _, id := range []int16{303, 304, 4} {
-		if b := table.ByInternalMap(id); b != nil {
-			t.Fatalf("map %d 不得有綁定（得到 %s v%d）", id, b.BindingID, b.BindingVersion)
-		}
 		for _, b := range table.Bindings {
 			if b.InternalMapID == id && b.BindingVersion == 7 {
 				t.Fatalf("map %d 不得有 v7 綁定（得到 %s）", id, b.BindingID)
 			}
 		}
+	}
+	if b := table.ByInternalMap(4); b != nil {
+		t.Fatalf("map 4（602 blocks，另批）不得有綁定（得到 %s v%d）", b.BindingID, b.BindingVersion)
 	}
 	// batch4 綁定不得有 spawn_not_passable / spawn_outside_terrain。
 	for _, p := range table.Validate(maps) {
@@ -1605,4 +1628,540 @@ func hasCode(problems []BindingProblem, code string) bool {
 		}
 	}
 	return false
+}
+
+// 出貨的 batch5 6 張（mapping_version 8）：map 304（map_list start_y 修正後 bounds 相等）+
+// 25/26/27（pipi render ⊂ Whale，policy=pipi_render_within_map_bounds）+ 303/450（pipi render ⊃ Whale，
+// policy=pipi_render_covers_map_bounds）→ 公開圖 86 張，只剩 map 4（素材缺口 atlas 1703）沒有綁定。
+//
+// 這 6 圖的 bounds 一律是 Whale map_list bounds（伺服器走位/邊界權威），皮皮自己的格網範圍寫在
+// pipi_terrain.render_bounds；差集必須全不可走（Validate 逐格證明，見 validatePipiBoundsPolicy）。
+func TestShippedPipiTerrainBindingsCoverBatch5Maps(t *testing.T) {
+	yamlDir := filepath.Join("..", "..", "data", "yaml")
+	table, err := LoadMapBindings(filepath.Join(yamlDir, "map_bindings.yaml"))
+	if err != nil {
+		t.Fatalf("LoadMapBindings(出貨檔) error = %v", err)
+	}
+	maps, err := LoadMapData(filepath.Join(yamlDir, "map_list.yaml"), filepath.Join("..", "..", "map"))
+	if err != nil {
+		t.Fatalf("LoadMapData(真實地圖) error = %v", err)
+	}
+	type want struct {
+		zone          string
+		zoneSpawnX    int32
+		zoneSpawnY    int32
+		runtimeX      int32
+		runtimeY      int32
+		tilesets      int
+		blocks        int
+		gridW         int
+		gridH         int
+		policy        string
+		renderX0      int32
+		renderX1      int32
+		renderY0      int32
+		renderY1      int32
+		boundX0       int32
+		boundX1       int32
+		boundY0       int32
+		boundY1       int32
+		portals       int
+		runtimeIsZone bool
+		minCoverPct   float64
+	}
+	cases := map[int16]want{
+		// 304：map_list start_y 32704→32768（= map/304.txt 第 0 列）→ bounds == pipi map.json 384x256。
+		304: {"沉默洞穴", 32625, 32803, 32625, 32803, 162, 24, 384, 256, PipiBoundsEqual,
+			32576, 32959, 32768, 33023, 32576, 32959, 32768, 33023, 3, true, 100},
+		// 25/26/27：pipi 128x128 @(32704,32704) ⊂ Whale map_list；差異區（Whale 有、皮皮沒有）走位 0 格。
+		25: {"沙漠地監1樓", 32806, 32814, 32806, 32812, 16, 4, 128, 128, PipiBoundsRenderInsideMap,
+			32704, 32831, 32704, 32831, 32704, 32895, 32704, 32831, 2, false, 100},
+		26: {"沙漠地監2樓", 32803, 32815, 32803, 32815, 14, 4, 128, 128, PipiBoundsRenderInsideMap,
+			32704, 32831, 32704, 32831, 32704, 32895, 32640, 32895, 2, true, 100},
+		27: {"沙漠地監3樓", 32805, 32811, 32805, 32811, 14, 4, 128, 128, PipiBoundsRenderInsideMap,
+			32704, 32831, 32704, 32831, 32640, 32895, 32704, 32895, 2, true, 100},
+		// 303/450：pipi render ⊃ Whale map_list；Whale bounds 不擴張，皮皮多出的格走位 0。
+		303: {"夢幻之島", 32635, 32817, 32635, 32817, 172, 30, 384, 384, PipiBoundsRenderCoversMap,
+			32576, 32959, 32512, 32895, 32576, 32895, 32576, 32895, 0, true, 83},
+		450: {"拉斯塔巴德正門", 32735, 32863, 32694, 32863, 180, 10, 256, 192, PipiBoundsRenderCoversMap,
+			32576, 32831, 32768, 32959, 32640, 32831, 32768, 32959, 6, false, 83},
+	}
+	if len(cases) != 6 {
+		t.Fatalf("batch5 應為 6 張，cases 有 %d 張", len(cases))
+	}
+	for mapID, w := range cases {
+		b := table.ByInternalMap(mapID)
+		if b == nil {
+			t.Fatalf("出貨綁定缺少 batch5 map %d", mapID)
+		}
+		if b.BindingVersion != 8 {
+			t.Fatalf("map %d 生效綁定應為 binding_version 8，得到 %d", mapID, b.BindingVersion)
+		}
+		if b.BindingID != "b-"+strconv.Itoa(int(mapID))+"-pipi-terrain-0008" {
+			t.Fatalf("map %d 的 binding_id = %q", mapID, b.BindingID)
+		}
+		if b.Status != BindingStatusPilotImportCandidate || b.SourceKind != BindingSourcePipiNativeTerrain {
+			t.Fatalf("map %d 的 status/source_kind = %s/%s", mapID, b.Status, b.SourceKind)
+		}
+		if b.PipiMapID != strconv.Itoa(int(mapID)) {
+			t.Fatalf("map %d 的 pipi_map_id = %q", mapID, b.PipiMapID)
+		}
+		if b.SourceImage != nil {
+			t.Fatalf("map %d 的皮皮原生地形綁定不得帶 source_image", mapID)
+		}
+		if b.CameraClamp != BindingCameraMapBounds || b.WalkMaskSource != WalkMaskWhaleTiles {
+			t.Fatalf("map %d 的 camera_clamp/walk_mask_source = %q/%q（碰撞權威必須還是 Whale）",
+				mapID, b.CameraClamp, b.WalkMaskSource)
+		}
+		if b.PortalsSource != PortalsSourceWhaleFallback || b.NpcPosSource != NpcPosSourceWhaleSpawnList {
+			t.Fatalf("map %d 的 portals_source/npc_pos_source = %q/%q", mapID, b.PortalsSource, b.NpcPosSource)
+		}
+		if b.RollbackRef != RollbackWhaleNativeTiles {
+			t.Fatalf("map %d 的 rollback_ref = %q，應為 %s", mapID, b.RollbackRef, RollbackWhaleNativeTiles)
+		}
+		terr := b.PipiTerrain
+		if terr == nil {
+			t.Fatalf("map %d 缺 pipi_terrain", mapID)
+		}
+		// bounds 一律是 Whale map_list bounds（不擴張）；render_bounds 才是皮皮自己的格網。
+		if b.Bounds.X0 != w.boundX0 || b.Bounds.X1 != w.boundX1 || b.Bounds.Y0 != w.boundY0 || b.Bounds.Y1 != w.boundY1 {
+			t.Fatalf("map %d 的 bounds = %+v，應為 %d..%d/%d..%d", mapID, b.Bounds, w.boundX0, w.boundX1, w.boundY0, w.boundY1)
+		}
+		info := maps.GetInfo(mapID)
+		if info == nil {
+			t.Fatalf("map %d 不在 map_list.yaml", mapID)
+		}
+		if info.StartX != w.boundX0 || info.EndX != w.boundX1 || info.StartY != w.boundY0 || info.EndY != w.boundY1 {
+			t.Fatalf("map %d 的 map_list bounds = %d..%d/%d..%d，與綁定不一致", mapID,
+				info.StartX, info.EndX, info.StartY, info.EndY)
+		}
+		if b.BoundsPolicy() != w.policy || terr.BoundsPolicy != w.policy {
+			t.Fatalf("map %d 的 bounds_policy = %q/%q，應為 %q", mapID, b.BoundsPolicy(), terr.BoundsPolicy, w.policy)
+		}
+		r := b.RenderBounds()
+		if r.X0 != w.renderX0 || r.X1 != w.renderX1 || r.Y0 != w.renderY0 || r.Y1 != w.renderY1 {
+			t.Fatalf("map %d 的 render bounds = %+v，應為 %d..%d/%d..%d", mapID, r, w.renderX0, w.renderX1, w.renderY0, w.renderY1)
+		}
+		if w.policy == PipiBoundsEqual && terr.RenderBounds != nil {
+			t.Fatalf("map %d policy=equal_to_map_bounds 時不該另外宣告 render_bounds", mapID)
+		}
+		if w.policy != PipiBoundsEqual && terr.RenderBounds == nil {
+			t.Fatalf("map %d policy=%s 必須宣告 render_bounds", mapID, w.policy)
+		}
+		if len(terr.GridCells) != 2 || terr.GridCells[0] != w.gridW || terr.GridCells[1] != w.gridH {
+			t.Fatalf("map %d 的 grid_cells = %v，應為 [%d %d]", mapID, terr.GridCells, w.gridW, w.gridH)
+		}
+		if int(r.X1-r.X0)+1 != w.gridW || int(r.Y1-r.Y0)+1 != w.gridH {
+			t.Fatalf("map %d 的 render bounds 尺寸與 grid_cells %dx%d 不一致", mapID, w.gridW, w.gridH)
+		}
+		if len(terr.Blocks) != w.blocks {
+			t.Fatalf("map %d 的 block 數 = %d，應為 %d", mapID, len(terr.Blocks), w.blocks)
+		}
+		if terr.TilesetCount != w.tilesets {
+			t.Fatalf("map %d 的 tileset_count = %d，應為 %d", mapID, terr.TilesetCount, w.tilesets)
+		}
+		if terr.Projection != PipiTerrainProjectionIsometric || terr.TileSize != 24 ||
+			terr.CellW != 48 || terr.CellH != 24 || terr.BlockCells != 64 {
+			t.Fatalf("map %d 的投影常數不符：%+v", mapID, terr)
+		}
+		if terr.AssetBase != "research/pipi-native-terrain-v341/" || terr.Revision != "3.4.341" ||
+			terr.License != PipiTerrainLicenseResearchOnly {
+			t.Fatalf("map %d 的 asset_base/revision/license = %q/%q/%q",
+				mapID, terr.AssetBase, terr.Revision, terr.License)
+		}
+		if terr.EdgesCheck != PipiEdgesIdenticalExceptCheck {
+			t.Fatalf("map %d 的 edges_check = %q（6 圖走位/高位元皆有差，只能記 CHECK）", mapID, terr.EdgesCheck)
+		}
+		if terr.Zone != w.zone {
+			t.Fatalf("map %d 的 zone = %q，應為 %q", mapID, terr.Zone, w.zone)
+		}
+		if terr.ZoneSpawn.X != w.zoneSpawnX || terr.ZoneSpawn.Y != w.zoneSpawnY {
+			t.Fatalf("map %d 的 zone_spawn = %d,%d，應為 %d,%d",
+				mapID, terr.ZoneSpawn.X, terr.ZoneSpawn.Y, w.zoneSpawnX, w.zoneSpawnY)
+		}
+		if !r.Contains(terr.ZoneSpawn.X, terr.ZoneSpawn.Y) {
+			t.Fatalf("map %d 的 zone_spawn 不在皮皮 render bounds 內", mapID)
+		}
+		if b.Spawn.X != w.runtimeX || b.Spawn.Y != w.runtimeY {
+			t.Fatalf("map %d 的 runtime spawn = %d,%d，應為 %d,%d", mapID, b.Spawn.X, b.Spawn.Y, w.runtimeX, w.runtimeY)
+		}
+		if w.runtimeIsZone != (b.Spawn.X == terr.ZoneSpawn.X && b.Spawn.Y == terr.ZoneSpawn.Y) {
+			t.Fatalf("map %d 的 runtime spawn 與 zone_spawn 的 fallback 判定不符", mapID)
+		}
+		if len(b.Portals) != w.portals {
+			t.Fatalf("map %d 的 portal 數 = %d，應為 %d", mapID, len(b.Portals), w.portals)
+		}
+		if pct := b.TerrainCoveragePercent(); pct < w.minCoverPct {
+			t.Fatalf("map %d 的 block 覆蓋率（相對於皮皮 render bounds）= %.2f%%，低於預期 %.1f%%", mapID, pct, w.minCoverPct)
+		}
+		if pct := b.TerrainCoveragePercent(); pct > 100.01 {
+			t.Fatalf("map %d 的 block 覆蓋率 = %.2f%%（分母必須是皮皮 render bounds，不得 >100%%）", mapID, pct)
+		}
+		if !maps.IsPassablePoint(mapID, b.Spawn.X, b.Spawn.Y) {
+			t.Fatalf("map %d 的 runtime spawn %d,%d 在 Whale 格網不可通行", mapID, b.Spawn.X, b.Spawn.Y)
+		}
+		if !b.HasTerrainBlock(b.Spawn.X, b.Spawn.Y) {
+			t.Fatalf("map %d 的 runtime spawn %d,%d 不在任何 pipi block 內", mapID, b.Spawn.X, b.Spawn.Y)
+		}
+		for _, want := range []string{"zone_source=pipi_manifest_zones", "zone_spawn_source=pipi_manifest_zones"} {
+			if !strings.Contains(b.Evidence, want) {
+				t.Fatalf("map %d 的 evidence 應明記 %q", mapID, want)
+			}
+		}
+	}
+	// 出貨面：86 張 pilot_import_candidate（3 v3 + 17 v4 + 13 v5 + 39 v6 + 8 v7 + 6 v8），
+	// 只剩 map 4（亞丁大陸 602 blocks，atlas 1703 來源空檔）沒有綁定。
+	covered := map[int16]int{}
+	for _, b := range table.Bindings {
+		if b.Status == BindingStatusPilotImportCandidate && b.SourceKind == BindingSourcePipiNativeTerrain {
+			covered[b.InternalMapID] = b.BindingVersion
+		}
+	}
+	if len(covered) != 86 {
+		t.Fatalf("pilot_import_candidate 圖數 = %d，應為 86", len(covered))
+	}
+	byVersion := map[int]int{}
+	for _, b := range table.Bindings {
+		if b.Status == BindingStatusPilotImportCandidate {
+			byVersion[b.BindingVersion]++
+		}
+	}
+	if byVersion[3] != 3 || byVersion[4] != 17 || byVersion[5] != 13 || byVersion[6] != 39 ||
+		byVersion[7] != 8 || byVersion[8] != 6 {
+		t.Fatalf("各版本 pilot_import_candidate 筆數不符（應 3/17/13/39/8/6）：%v", byVersion)
+	}
+	if b := table.ByInternalMap(4); b != nil {
+		t.Fatalf("map 4（素材缺口）不得有綁定（得到 %s v%d）", b.BindingID, b.BindingVersion)
+	}
+	for _, b := range table.Bindings {
+		if b.InternalMapID == 4 && b.BindingVersion == 8 {
+			t.Fatalf("map 4 不得有 v8 綁定（得到 %s）", b.BindingID)
+		}
+	}
+	// 6 張都不得讓 Validate 出問題（bounds 政策 + 差異區走位證明）。
+	for _, p := range table.Validate(maps) {
+		if p.Code == "bounds_policy_difference_passable" || p.Code == "bounds_policy_mismatch" ||
+			p.Code == "spawn_not_passable" || p.Code == "spawn_outside_terrain" ||
+			p.Code == "spawn_outside_pipi_render" || p.Code == "portal_src_outside_pipi_render" {
+			t.Fatalf("batch5 綁定的政策/走位驗証失敗：%s", p.String())
+		}
+	}
+}
+
+// map 304（沉默洞穴）的 map_list bounds 修正：start_y 32704 → 32768，對齊 map/304.txt 的 256 列。
+//
+// 修正前：map_list 384x320 但 tile 檔只有 256 列 → LoadMapData 把列 0 錨在 y=32704，底部 64 列全 0，
+// 與皮皮世界座標（384x256 @ y32768..33023）錯位 64 格（A 的比對：41.8% 走位不同）。
+// 修正後：map_list == tile 檔 == 皮皮 map.json（384x256），且本圖所有實體都還在 bounds 內。
+func TestMap304BoundsMatchTileFileAndEntities(t *testing.T) {
+	yamlDir := filepath.Join("..", "..", "data", "yaml")
+	maps, err := LoadMapData(filepath.Join(yamlDir, "map_list.yaml"), filepath.Join("..", "..", "map"))
+	if err != nil {
+		t.Fatalf("LoadMapData(真實地圖) error = %v", err)
+	}
+	info := maps.GetInfo(304)
+	if info == nil {
+		t.Fatalf("map 304 不在 map_list.yaml")
+	}
+	if info.StartX != 32576 || info.EndX != 32959 || info.StartY != 32768 || info.EndY != 33023 {
+		t.Fatalf("map 304 bounds = %d..%d/%d..%d，應為 32576..32959/32768..33023（384x256）",
+			info.StartX, info.EndX, info.StartY, info.EndY)
+	}
+	raw, err := os.ReadFile(filepath.Join("..", "..", "map", "304.txt"))
+	if err != nil {
+		t.Fatalf("讀 map/304.txt 失敗：%v", err)
+	}
+	rows := 0
+	cols := 0
+	for _, line := range strings.Split(string(raw), "\n") {
+		if strings.TrimSpace(line) == "" {
+			continue
+		}
+		rows++
+		if n := len(strings.Split(line, ",")); cols == 0 {
+			cols = n
+		} else if cols != n {
+			t.Fatalf("map/304.txt 第 %d 列有 %d 欄（前幾列是 %d 欄）— 列寬不一致", rows, n, cols)
+		}
+	}
+	if rows != 256 || cols != 384 {
+		t.Fatalf("map/304.txt = %dx%d，應為 384x256（== map_list bounds）", cols, rows)
+	}
+	// 遊戲讀檔對位：第 0 列 = start_y（32768）。修正前 32704 會讓走位整體上移 64 格。
+	if maps.IsInMap(304, 32576, 32767) {
+		t.Fatalf("map 304 的 (32576,32767) 應在 bounds 外（start_y=32768）")
+	}
+	if !maps.IsInMap(304, 32576, 32768) || !maps.IsInMap(304, 32959, 33023) {
+		t.Fatalf("map 304 的 bounds 角落 (32576,32768)/(32959,33023) 應在界內")
+	}
+	// 實體稽核：本圖所有 spawn / portal / teleport 的 y 都必須 >= 32768（沒有 32704..32767 的實體被切掉）。
+	spawns, err := LoadSpawnList(filepath.Join(yamlDir, "spawn_list.yaml"))
+	if err != nil {
+		t.Fatalf("LoadSpawnList error = %v", err)
+	}
+	spawnCount, minY := 0, int32(1<<30)
+	for _, s := range spawns {
+		if s.MapID != 304 {
+			continue
+		}
+		spawnCount++
+		for _, y := range []int32{s.Y, s.LocY1, s.LocY2} {
+			if y == 0 {
+				continue // 0 = 未使用（point spawn 沒有 area 範圍）
+			}
+			if y < 32768 || y > 33023 {
+				t.Fatalf("spawn_list 的 map 304 實體 y=%d 落在修正後 bounds 外（npc_id=%d x=%d）", y, s.NpcID, s.X)
+			}
+			if y < minY {
+				minY = y
+			}
+		}
+		if s.X != 0 && (s.X < 32576 || s.X > 32959) {
+			t.Fatalf("spawn_list 的 map 304 實體 x=%d 落在 bounds 外（npc_id=%d）", s.X, s.NpcID)
+		}
+	}
+	if spawnCount == 0 {
+		t.Fatalf("spawn_list.yaml 找不到 map 304 的實體（稽核資料缺失）")
+	}
+	if minY < 32768 {
+		t.Fatalf("spawn_list 的 map 304 最小 y = %d，應 >= 32768", minY)
+	}
+	portals, err := LoadPortalTable(filepath.Join(yamlDir, "portal_list.yaml"))
+	if err != nil {
+		t.Fatalf("LoadPortalTable error = %v", err)
+	}
+	portalCount := 0
+	for _, p := range portals.portals {
+		if p.SrcMapID == 304 {
+			portalCount++
+			if p.SrcY < 32768 || p.SrcY > 33023 || p.SrcX < 32576 || p.SrcX > 32959 {
+				t.Fatalf("portal_list 的 map 304 出口 src %d,%d 落在 bounds 外（dst map %d）", p.SrcX, p.SrcY, p.DstMapID)
+			}
+		}
+		if p.DstMapID == 304 {
+			if p.DstY < 32768 || p.DstY > 33023 || p.DstX < 32576 || p.DstX > 32959 {
+				t.Fatalf("portal_list 的 map 304 落點 dst %d,%d 落在 bounds 外（src map %d）", p.DstX, p.DstY, p.SrcMapID)
+			}
+		}
+	}
+	if portalCount == 0 {
+		t.Fatalf("portal_list.yaml 找不到 map 304 的出口（稽核資料缺失）")
+	}
+	teleports, err := LoadTeleportTable(filepath.Join(yamlDir, "teleport_list.yaml"))
+	if err != nil {
+		t.Fatalf("LoadTeleportTable error = %v", err)
+	}
+	teleCount := 0
+	for _, d := range teleports.dests {
+		if d.MapID != 304 {
+			continue
+		}
+		teleCount++
+		if d.Y < 32768 || d.Y > 33023 || d.X < 32576 || d.X > 32959 {
+			t.Fatalf("teleport_list 的 map 304 傳送點 %d,%d 落在 bounds 外（action=%s）", d.X, d.Y, d.Action)
+		}
+	}
+	if teleCount == 0 {
+		t.Fatalf("teleport_list.yaml 找不到 map 304 的傳送點（稽核資料缺失）")
+	}
+	// 綁定層：map_list 修正後 304 的 v8 綁定 bounds 與 map_list 逐值相同（bounds_mismatch 消失）。
+	table, err := LoadMapBindings(filepath.Join(yamlDir, "map_bindings.yaml"))
+	if err != nil {
+		t.Fatalf("LoadMapBindings(出貨檔) error = %v", err)
+	}
+	b := table.ByInternalMap(304)
+	if b == nil || b.BindingVersion != 8 {
+		t.Fatalf("map 304 應有 v8 綁定，得到 %+v", b)
+	}
+	if b.Bounds != (BindingBounds{X0: 32576, X1: 32959, Y0: 32768, Y1: 33023}) {
+		t.Fatalf("map 304 的綁定 bounds = %+v，應為 32576..32959/32768..33023", b.Bounds)
+	}
+	for _, p := range table.Validate(maps) {
+		if p.BindingID == b.BindingID {
+			t.Fatalf("map 304 的 v8 綁定驗證有問題：%s", p.String())
+		}
+	}
+}
+
+// boundsPolicyMapTable 建一張 128x128 的地圖（map 903，896..1023 x 4096..4223）：passAll=false 時只有
+// 左上 64x64（896..959 x 4096..4159）可通行、其餘全 0；passAll=true 時整張全可通行 →
+// 給 bounds_policy 的正/負測用（差集必須全不可走才算通過）。
+func boundsPolicyMapTable(t *testing.T, passAll bool) *MapDataTable {
+	t.Helper()
+	mapID := 903
+	if passAll {
+		mapID = 904
+	}
+	dir := t.TempDir()
+	yamlPath := writeTempFile(t, dir, "map_list.yaml", `maps:
+  - map_id: `+strconv.Itoa(mapID)+`
+    name: policymap
+    start_x: 896
+    end_x: 1023
+    start_y: 4096
+    end_y: 4223
+`)
+	pass := strings.TrimSuffix(strings.Repeat("3,", 64), ",")
+	zero := strings.TrimSuffix(strings.Repeat("0,", 64), ",")
+	var rows []string
+	for y := 0; y < 128; y++ {
+		switch {
+		case passAll:
+			rows = append(rows, pass+","+pass)
+		case y < 64:
+			rows = append(rows, pass+","+zero)
+		default:
+			rows = append(rows, zero+","+zero)
+		}
+	}
+	writeTempFile(t, filepath.Join(dir, "maps"), strconv.Itoa(mapID)+".txt", strings.Join(rows, "\n"))
+	maps, err := LoadMapData(yamlPath, filepath.Join(dir, "maps"))
+	if err != nil {
+		t.Fatalf("LoadMapData() error = %v", err)
+	}
+	return maps
+}
+
+// bounds_policy 是「必須由 Whale 資料證明」的政策，不是放行旗標：
+//   - 沒宣告政策（空 = equal）但 bounds 與皮皮格網不同 → bounds_policy_mismatch；
+//   - 宣告 inside/covers 但沒 render_bounds → missing_render_bounds；
+//   - 政策方向與幾何不符（inside 卻沒被 bounds 包住、covers 卻沒覆蓋）→ bounds_policy_mismatch；
+//   - 差異區有可通行格 → bounds_policy_difference_passable（fail-closed）；
+//   - spawn / zone_spawn / portal src 落在皮皮 render bounds 外 → 對應問題；
+//   - 政策 + 幾何 + 差異區全不可走 → 0 問題（25/26/27 與 303/450 用的就是這條）。
+func TestValidatePipiBoundsPolicyRules(t *testing.T) {
+	maps := boundsPolicyMapTable(t, false)
+	tmpl := func(mapID int, terrainOverrides string, bodyOverrides string) string {
+		id := strconv.Itoa(mapID)
+		return `mapping_version: 8
+bindings:
+  - binding_id: b-` + id + `-policy
+    binding_version: 8
+    status: pilot_import_candidate
+    source_kind: pipi_public_native_terrain_v341
+    pipi_map_id: '` + id + `'
+    internal_map_id: ` + id + `
+    grid: {tile_px: 24, pixel_origin_x: 0, pixel_origin_y: 0, origin_world_x: 896, origin_world_y: 4096}
+    pipi_terrain:
+      asset_base: research/pipi-native-terrain-v341/
+      revision: '3.4.341'
+      projection: isometric
+      tile_size: 24
+      cell_w: 48
+      cell_h: 24
+      block_cells: 64
+      grid_cells: [64, 64]
+      blocks: [[14, 64]]
+      tileset_count: 1
+      edges_check: identical_except_check
+      zone: 測試區
+      zone_spawn: {x: 900, y: 4100}
+      license: research_only_no_commercial_no_git
+` + terrainOverrides + `    bounds: {x0: 896, x1: 1023, y0: 4096, y1: 4223}
+    bounds_verified: true
+    camera_clamp: map_bounds
+    walk_mask_source: whale_tiles
+    portals_source: whale_local_fallback
+    npc_pos_source: whale_spawn_list
+    spawn: {x: 900, y: 4100, heading: 0}
+    portals: []
+    persistence_impact: none
+    rollback_ref: whale_native_tiles
+    evidence: test
+` + bodyOverrides
+	}
+	load := func(t *testing.T, body string) *MapBindingTable {
+		t.Helper()
+		table, err := LoadMapBindings(writeTempFile(t, t.TempDir(), "map_bindings.yaml", body))
+		if err != nil {
+			t.Fatalf("LoadMapBindings() error = %v", err)
+		}
+		return table
+	}
+	const insidePolicy = "      bounds_policy: pipi_render_within_map_bounds\n      render_bounds: {x0: 896, x1: 959, y0: 4096, y1: 4159}\n"
+	const coversPolicy = "      bounds_policy: pipi_render_covers_map_bounds\n      render_bounds: {x0: 896, x1: 1023, y0: 4096, y1: 4223}\n"
+	const wideBounds = "    bounds: {x0: 896, x1: 1023, y0: 4096, y1: 4223}\n"
+	const narrowBounds = "    bounds: {x0: 896, x1: 959, y0: 4096, y1: 4159}\n"
+
+	t.Run("inside policy with impassable difference passes", func(t *testing.T) {
+		if problems := load(t, tmpl(903, insidePolicy, "")).Validate(maps); len(problems) != 0 {
+			t.Fatalf("預期無問題（差異區全不可走），得到 %v", problems)
+		}
+	})
+
+	t.Run("undeclared policy with differing grid is rejected", func(t *testing.T) {
+		// 只宣告 render_bounds 但不宣告政策 → 政策視為 equal，必須被擋（fail-closed）。
+		body := tmpl(903, "      render_bounds: {x0: 896, x1: 959, y0: 4096, y1: 4159}\n", "")
+		if problems := load(t, body).Validate(maps); !hasCode(problems, "bounds_policy_mismatch") {
+			t.Fatalf("未宣告政策但 render_bounds != bounds 應回報 bounds_policy_mismatch：%v", problems)
+		}
+	})
+
+	t.Run("non-equal policy requires render_bounds", func(t *testing.T) {
+		body := tmpl(903, "      bounds_policy: pipi_render_within_map_bounds\n", "")
+		if problems := load(t, body).Validate(maps); !hasCode(problems, "missing_render_bounds") {
+			t.Fatalf("policy 非 equal 但沒有 render_bounds 應回報 missing_render_bounds：%v", problems)
+		}
+	})
+
+	t.Run("unknown policy is rejected", func(t *testing.T) {
+		body := tmpl(903, "      bounds_policy: stretch_to_fit\n      render_bounds: {x0: 896, x1: 959, y0: 4096, y1: 4159}\n", "")
+		if problems := load(t, body).Validate(maps); !hasCode(problems, "unknown_bounds_policy") {
+			t.Fatalf("未知政策應回報 unknown_bounds_policy：%v", problems)
+		}
+	})
+
+	t.Run("policy direction must match the geometry", func(t *testing.T) {
+		// inside 但 render 沒有被 bounds 包住（bounds 只有 64x64、render 是 128x128）。
+		body := tmpl(903, coversPolicy, "")
+		body = strings.Replace(body, wideBounds, narrowBounds, 1)
+		body = strings.Replace(body, "      grid_cells: [64, 64]", "      grid_cells: [128, 128]", 1)
+		body = strings.Replace(body, "pipi_render_covers_map_bounds", "pipi_render_within_map_bounds", 1)
+		if problems := load(t, body).Validate(maps); !hasCode(problems, "bounds_policy_mismatch") {
+			t.Fatalf("render 不在 bounds 內時 inside 政策應回報 bounds_policy_mismatch：%v", problems)
+		}
+		// covers 但 render 沒覆蓋 bounds（render 只有 64x64、bounds 是 128x128）。
+		body2 := strings.Replace(tmpl(903, insidePolicy, ""), "pipi_render_within_map_bounds", "pipi_render_covers_map_bounds", 1)
+		if problems := load(t, body2).Validate(maps); !hasCode(problems, "bounds_policy_mismatch") {
+			t.Fatalf("render 沒覆蓋 bounds 時 covers 政策應回報 bounds_policy_mismatch：%v", problems)
+		}
+	})
+
+	t.Run("difference region must be impassable in Whale tiles", func(t *testing.T) {
+		// map 904：整張 128x128 全可通行 → inside 政策的差異區（外圈）是可走的，必須被擋。
+		full := boundsPolicyMapTable(t, true)
+		problems := load(t, tmpl(904, insidePolicy, "")).Validate(full)
+		if !hasCode(problems, "bounds_policy_difference_passable") {
+			t.Fatalf("差異區有可通行格應回報 bounds_policy_difference_passable：%v", problems)
+		}
+	})
+
+	t.Run("spawn, zone_spawn and portal src must stay in the pipi render bounds", func(t *testing.T) {
+		// render bounds 只含 896..959/4096..4159；spawn/zone_spawn 移到 1000,4200（皮皮沒畫、Whale 也不可走）。
+		body := tmpl(903, insidePolicy, "")
+		body = strings.Replace(body, "spawn: {x: 900, y: 4100, heading: 0}", "spawn: {x: 1000, y: 4200, heading: 0}", 1)
+		body = strings.Replace(body, "      zone_spawn: {x: 900, y: 4100}", "      zone_spawn: {x: 1000, y: 4200}", 1)
+		problems := load(t, body).Validate(maps)
+		if !hasCode(problems, "spawn_outside_pipi_render") || !hasCode(problems, "pipi_zone_spawn_out_of_bounds") {
+			t.Fatalf("spawn/zone_spawn 在皮皮 render bounds 外應回報 spawn_outside_pipi_render + pipi_zone_spawn_out_of_bounds：%v", problems)
+		}
+		body2 := tmpl(903, insidePolicy, "")
+		body2 = strings.Replace(body2, "    portals: []\n",
+			"    portals:\n      - kind: cross_map\n        src_x: 1000\n        src_y: 4200\n        dst_map_id: 903\n        dst_x: 900\n        dst_y: 4100\n        note: out\n", 1)
+		if problems := load(t, body2).Validate(maps); !hasCode(problems, "portal_src_outside_pipi_render") {
+			t.Fatalf("portal src 在皮皮 render bounds 外應回報 portal_src_outside_pipi_render：%v", problems)
+		}
+	})
+
+	t.Run("covers policy with impassable pipi-only area passes", func(t *testing.T) {
+		// map 902（64x64 全可通行）當 Whale 權威：bounds 就是這 64x64，皮皮 render 是 128x128
+		// （多出的那一圈在 Whale 格網外 → 走位 0）→ covers 政策必須通過。
+		narrow := pilotMapTable(t)
+		body := tmpl(902, coversPolicy, "")
+		body = strings.Replace(body, wideBounds, narrowBounds, 1)
+		body = strings.Replace(body, "      grid_cells: [64, 64]", "      grid_cells: [128, 128]", 1)
+		if problems := load(t, body).Validate(narrow); len(problems) != 0 {
+			t.Fatalf("covers 政策 + 差異區全不可走應無問題，得到 %v", problems)
+		}
+	})
 }

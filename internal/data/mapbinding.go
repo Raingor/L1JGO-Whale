@@ -71,6 +71,14 @@ const (
 	PipiEdgesIdentical = "identical"
 	// PipiEdgesIdenticalExceptCheck：除少數格（已知 CHECK，例如 Whale 多帶 0x20）外相同。
 	PipiEdgesIdenticalExceptCheck = "identical_except_check"
+	// PipiBoundsEqual：皮皮 map.json 的格網範圍 == Whale map_list bounds（v3–v7 的 80 張圖與 304）。
+	PipiBoundsEqual = "equal_to_map_bounds"
+	// PipiBoundsRenderInsideMap：皮皮 render bounds ⊂ Whale bounds（25/26/27）。差異區（Whale 有、皮皮沒有）
+	// 必須全不可走，且 spawn / portal src / zone_spawn 全落在皮皮 render bounds 內。
+	PipiBoundsRenderInsideMap = "pipi_render_within_map_bounds"
+	// PipiBoundsRenderCoversMap：皮皮 render bounds ⊃ Whale bounds（303/450）。綁定 bounds 仍是 Whale
+	// map_list bounds（伺服器走位/邊界不擴張），皮皮多出的格必須全不可走。
+	PipiBoundsRenderCoversMap = "pipi_render_covers_map_bounds"
 )
 
 // BindingGrid 是來源圖面像素 → 世界格網的唯一換算來源。
@@ -129,20 +137,26 @@ type BindingSpawn struct {
 // 投影常數綁死等距投影：cell_w 必須 = 2*tile_size、cell_h 必須 = tile_size，
 // 所以結構上不得宣告 x/y 不同比例的拉伸。
 type BindingPipiTerrain struct {
-	AssetBase    string       `yaml:"asset_base"`
-	Revision     string       `yaml:"revision"`
-	Projection   string       `yaml:"projection"`
-	TileSize     int          `yaml:"tile_size"`
-	CellW        int          `yaml:"cell_w"`
-	CellH        int          `yaml:"cell_h"`
-	BlockCells   int          `yaml:"block_cells"`
-	GridCells    []int        `yaml:"grid_cells"`    // [w,h] = map.json 的 x1-x0+1 / y1-y0+1
-	Blocks       [][]int      `yaml:"blocks"`        // [[bx,by]...] = map.json 的 blocks（世界格 / block_cells）
-	TilesetCount int          `yaml:"tileset_count"` // 該圖唯一 tileset（atlas）數
-	EdgesCheck   string       `yaml:"edges_check"`   // identical | identical_except_check
-	Zone         string       `yaml:"zone"`          // 皮皮 manifest zones 的區名（中文）
-	ZoneSpawn    BindingCoord `yaml:"zone_spawn"`    // 皮皮 zone 的 spawn（世界格）
-	License      string       `yaml:"license"`       // research_only_no_commercial_no_git
+	AssetBase    string  `yaml:"asset_base"`
+	Revision     string  `yaml:"revision"`
+	Projection   string  `yaml:"projection"`
+	TileSize     int     `yaml:"tile_size"`
+	CellW        int     `yaml:"cell_w"`
+	CellH        int     `yaml:"cell_h"`
+	BlockCells   int     `yaml:"block_cells"`
+	GridCells    []int   `yaml:"grid_cells"`    // [w,h] = map.json 的 x1-x0+1 / y1-y0+1
+	Blocks       [][]int `yaml:"blocks"`        // [[bx,by]...] = map.json 的 blocks（世界格 / block_cells）
+	TilesetCount int     `yaml:"tileset_count"` // 該圖唯一 tileset（atlas）數
+	EdgesCheck   string  `yaml:"edges_check"`   // identical | identical_except_check
+	// BoundsPolicy 宣告皮皮地形格網與 Whale map_list bounds 的關係；空字串 = equal_to_map_bounds
+	// （v3–v7 的 80 張圖）。非 equal 的政策必須由 Validate 的差異區走位證明背書，不是放行旗標。
+	BoundsPolicy string `yaml:"bounds_policy"`
+	// RenderBounds：皮皮 map.json 的 x0..y1（皮皮自己的格網世界範圍）。policy=equal 時可省略（= bounds）；
+	// policy 非 equal 時必填，且與 Whale bounds 的差集必須全不可走。
+	RenderBounds *BindingBounds `yaml:"render_bounds"`
+	Zone         string         `yaml:"zone"`       // 皮皮 manifest zones 的區名（中文）
+	ZoneSpawn    BindingCoord   `yaml:"zone_spawn"` // 皮皮 zone 的 spawn（世界格）
+	License      string         `yaml:"license"`    // research_only_no_commercial_no_git
 }
 
 // BindingCoord 是一個世界格座標（無 heading）。
@@ -190,6 +204,23 @@ type MapBinding struct {
 	PersistenceImpact string          `yaml:"persistence_impact"`
 	RollbackRef       string          `yaml:"rollback_ref"`
 	Evidence          string          `yaml:"evidence"`
+}
+
+// RenderBounds 回傳皮皮地形自己的世界格網範圍：宣告了 render_bounds 就用它，
+// 否則與 Whale bounds 相同（v3–v7 的 80 張圖 map.json bounds == map_list bounds）。
+func (b *MapBinding) RenderBounds() BindingBounds {
+	if b.PipiTerrain != nil && b.PipiTerrain.RenderBounds != nil {
+		return *b.PipiTerrain.RenderBounds
+	}
+	return b.Bounds
+}
+
+// BoundsPolicy 回傳正規化後的 bounds 政策（空字串 = equal_to_map_bounds）。
+func (b *MapBinding) BoundsPolicy() string {
+	if b.PipiTerrain == nil || b.PipiTerrain.BoundsPolicy == "" {
+		return PipiBoundsEqual
+	}
+	return b.PipiTerrain.BoundsPolicy
 }
 
 // PixelToWorld 把來源圖面像素換算成連續世界座標（未取整）。
@@ -302,7 +333,10 @@ func (b *MapBinding) TerrainCoveragePercent() float64 {
 	if t == nil || t.BlockCells <= 0 || len(t.Blocks) == 0 {
 		return 0
 	}
-	mapTiles := int64(b.Bounds.X1-b.Bounds.X0+1) * int64(b.Bounds.Y1-b.Bounds.Y0+1)
+	// 分母用皮皮自己的 render bounds（= map.json x0..y1），不是 Whale bounds：
+	// 303/450 的皮皮格網比 Whale 大（policy=pipi_render_covers_map_bounds），用 Whale bounds 會 >100%。
+	render := b.RenderBounds()
+	mapTiles := int64(render.X1-render.X0+1) * int64(render.Y1-render.Y0+1)
 	if mapTiles <= 0 {
 		return 0
 	}
@@ -313,8 +347,8 @@ func (b *MapBinding) TerrainCoveragePercent() float64 {
 			continue
 		}
 		x0, y0 := int32(blk[0])*int32(cell), int32(blk[1])*int32(cell)
-		ix0, ix1 := max(x0, b.Bounds.X0), min(x0+int32(cell)-1, b.Bounds.X1)
-		iy0, iy1 := max(y0, b.Bounds.Y0), min(y0+int32(cell)-1, b.Bounds.Y1)
+		ix0, ix1 := max(x0, render.X0), min(x0+int32(cell)-1, render.X1)
+		iy0, iy1 := max(y0, render.Y0), min(y0+int32(cell)-1, render.Y1)
 		if ix1 < ix0 || iy1 < iy0 {
 			continue
 		}
@@ -593,6 +627,9 @@ func (t *MapBindingTable) Validate(maps *MapDataTable) []BindingProblem {
 		} else if !maps.IsPassablePoint(b.InternalMapID, b.Spawn.X, b.Spawn.Y) {
 			add(b, "spawn_not_passable", fmt.Sprintf("spawn %d,%d", b.Spawn.X, b.Spawn.Y))
 		}
+		if pilot {
+			validatePipiBoundsPolicy(b, maps, add)
+		}
 
 		for i, p := range b.Portals {
 			if p.DstMapID == b.InternalMapID {
@@ -618,6 +655,64 @@ func (t *MapBindingTable) Validate(maps *MapDataTable) []BindingProblem {
 		}
 	}
 	return problems
+}
+
+// boundsDifference 回傳 outer 減掉 inner 的矩形聯集（最多 4 塊；inner 必須在 outer 内，否則回傳 nil）。
+func boundsDifference(outer, inner BindingBounds) []BindingBounds {
+	if inner.X0 < outer.X0 || inner.X1 > outer.X1 || inner.Y0 < outer.Y0 || inner.Y1 > outer.Y1 {
+		return nil
+	}
+	var out []BindingBounds
+	add := func(x0, x1, y0, y1 int32) {
+		if x0 <= x1 && y0 <= y1 {
+			out = append(out, BindingBounds{X0: x0, X1: x1, Y0: y0, Y1: y1})
+		}
+	}
+	// 上、下、左、右四條帶（不含重疊，完整覆蓋 outer\inner）
+	add(outer.X0, outer.X1, outer.Y0, inner.Y0-1)
+	add(outer.X0, outer.X1, inner.Y1+1, outer.Y1)
+	add(outer.X0, inner.X0-1, inner.Y0, inner.Y1)
+	add(inner.X1+1, outer.X1, inner.Y0, inner.Y1)
+	return out
+}
+
+// validatePipiBoundsPolicy 是 bounds 政策的**走位證明**：皮皮地形格網與 Whale map_list bounds
+// 不同時，差集必須在 Whale 權威格網上完全不可走（差集內沒有任何可站立格），否则 fail-closed。
+//
+//	inside  （25/26/27）：bounds \ render 必須全不可走 → 皮皮沒畫到的區域本來就走不進去。
+//	covers  （303/450）：render \ bounds 必須全不可走 → 皮皮多畫的區域在 Whale 權威下走不進去。
+//	equal   （v3–v7 + 304）：差集為空，不需證明。
+func validatePipiBoundsPolicy(b *MapBinding, maps *MapDataTable, add func(*MapBinding, string, string)) {
+	if maps == nil {
+		return
+	}
+	render := b.RenderBounds()
+	var diff []BindingBounds
+	switch b.BoundsPolicy() {
+	case PipiBoundsRenderInsideMap:
+		diff = boundsDifference(b.Bounds, render)
+	case PipiBoundsRenderCoversMap:
+		diff = boundsDifference(render, b.Bounds)
+	default:
+		return
+	}
+	if diff == nil {
+		return // 結構不符已由 validatePilotTerrain 回報 bounds_policy_mismatch
+	}
+	var cells int64
+	for _, r := range diff {
+		for x := r.X0; x <= r.X1; x++ {
+			for y := r.Y0; y <= r.Y1; y++ {
+				cells++
+				if maps.IsPassablePoint(b.InternalMapID, x, y) {
+					add(b, "bounds_policy_difference_passable", fmt.Sprintf(
+						"policy=%s 差異區 (%d,%d) 在 Whale 格網可通行（已檢查 %d 格）",
+						b.BoundsPolicy(), x, y, cells))
+					return
+				}
+			}
+		}
+	}
 }
 
 // validatePilotTerrain 驗 pipi 原生地形試點（mapping_version 3）的結構性宣告：
@@ -672,11 +767,39 @@ func validatePilotTerrain(b *MapBinding, add func(*MapBinding, string, string)) 
 	default:
 		add(b, "invalid_pipi_edges_check", t.EdgesCheck)
 	}
-	// 格網必須與 bounds 一致（map.json 的 x0..y1 就是 Whale bounds）。
-	w := int(b.Bounds.X1-b.Bounds.X0) + 1
-	h := int(b.Bounds.Y1-b.Bounds.Y0) + 1
-	if len(t.GridCells) != 2 || t.GridCells[0] != w || t.GridCells[1] != h {
-		add(b, "pipi_grid_cells_mismatch", fmt.Sprintf("grid_cells=%v bounds=%dx%d", t.GridCells, w, h))
+	// bounds 政策：皮皮地形格網相對於 Whale map_list bounds 的關係（結構部分；走位證明見 validatePipiBoundsPolicy）。
+	render := b.RenderBounds()
+	switch policy := b.BoundsPolicy(); policy {
+	case PipiBoundsEqual:
+		if t.RenderBounds != nil && *t.RenderBounds != b.Bounds {
+			add(b, "bounds_policy_mismatch", fmt.Sprintf("equal_to_map_bounds 但 render_bounds %d..%d/%d..%d != bounds %d..%d/%d..%d",
+				t.RenderBounds.X0, t.RenderBounds.X1, t.RenderBounds.Y0, t.RenderBounds.Y1,
+				b.Bounds.X0, b.Bounds.X1, b.Bounds.Y0, b.Bounds.Y1))
+		}
+	case PipiBoundsRenderInsideMap:
+		if t.RenderBounds == nil {
+			add(b, "missing_render_bounds", "policy=pipi_render_within_map_bounds 需要 render_bounds")
+		} else if render.X0 < b.Bounds.X0 || render.X1 > b.Bounds.X1 ||
+			render.Y0 < b.Bounds.Y0 || render.Y1 > b.Bounds.Y1 {
+			add(b, "bounds_policy_mismatch", fmt.Sprintf("render %d..%d/%d..%d 不在 bounds %d..%d/%d..%d 内",
+				render.X0, render.X1, render.Y0, render.Y1, b.Bounds.X0, b.Bounds.X1, b.Bounds.Y0, b.Bounds.Y1))
+		}
+	case PipiBoundsRenderCoversMap:
+		if t.RenderBounds == nil {
+			add(b, "missing_render_bounds", "policy=pipi_render_covers_map_bounds 需要 render_bounds")
+		} else if render.X0 > b.Bounds.X0 || render.X1 < b.Bounds.X1 ||
+			render.Y0 > b.Bounds.Y0 || render.Y1 < b.Bounds.Y1 {
+			add(b, "bounds_policy_mismatch", fmt.Sprintf("render %d..%d/%d..%d 未覆蓋 bounds %d..%d/%d..%d",
+				render.X0, render.X1, render.Y0, render.Y1, b.Bounds.X0, b.Bounds.X1, b.Bounds.Y0, b.Bounds.Y1))
+		}
+	default:
+		add(b, "unknown_bounds_policy", policy)
+	}
+	// 格網必須與皮皮 render bounds 一致（map.json 的 x0..y1）；policy=equal 時 render bounds == Whale bounds。
+	w := int(render.X1-render.X0) + 1
+	h := int(render.Y1-render.Y0) + 1
+	if w <= 0 || h <= 0 || len(t.GridCells) != 2 || t.GridCells[0] != w || t.GridCells[1] != h {
+		add(b, "pipi_grid_cells_mismatch", fmt.Sprintf("grid_cells=%v render=%dx%d", t.GridCells, w, h))
 	}
 	if len(t.Blocks) == 0 {
 		add(b, "missing_pipi_blocks", "blocks 不可為空")
@@ -687,8 +810,9 @@ func validatePilotTerrain(b *MapBinding, add func(*MapBinding, string, string)) 
 			}
 		}
 		if rect, ok := b.TerrainRect(); ok {
-			if rect.X0 < b.Bounds.X0 || rect.X1 > b.Bounds.X1 || rect.Y0 < b.Bounds.Y0 || rect.Y1 > b.Bounds.Y1 {
-				add(b, "terrain_outside_map", fmt.Sprintf("terrain %d..%d/%d..%d", rect.X0, rect.X1, rect.Y0, rect.Y1))
+			if rect.X0 < render.X0 || rect.X1 > render.X1 || rect.Y0 < render.Y0 || rect.Y1 > render.Y1 {
+				add(b, "terrain_outside_map", fmt.Sprintf("terrain %d..%d/%d..%d render %d..%d/%d..%d",
+					rect.X0, rect.X1, rect.Y0, rect.Y1, render.X0, render.X1, render.Y0, render.Y1))
 			}
 			if !b.HasTerrainBlock(b.Spawn.X, b.Spawn.Y) {
 				add(b, "spawn_outside_terrain", fmt.Sprintf("spawn %d,%d", b.Spawn.X, b.Spawn.Y))
@@ -698,7 +822,19 @@ func validatePilotTerrain(b *MapBinding, add func(*MapBinding, string, string)) 
 	if t.Zone == "" {
 		add(b, "invalid_pipi_zone", "zone 不可為空（manifest zones 區名）")
 	}
-	if !b.Bounds.Contains(t.ZoneSpawn.X, t.ZoneSpawn.Y) {
-		add(b, "pipi_zone_spawn_out_of_bounds", fmt.Sprintf("zone_spawn %d,%d", t.ZoneSpawn.X, t.ZoneSpawn.Y))
+	if !render.Contains(t.ZoneSpawn.X, t.ZoneSpawn.Y) {
+		add(b, "pipi_zone_spawn_out_of_bounds", fmt.Sprintf("zone_spawn %d,%d render %d..%d/%d..%d",
+			t.ZoneSpawn.X, t.ZoneSpawn.Y, render.X0, render.X1, render.Y0, render.Y1))
+	}
+	// spawn / portal src 必須落在皮皮 render bounds 内（差異區沒有皮皮地形，不得擺實體）。
+	if !render.Contains(b.Spawn.X, b.Spawn.Y) {
+		add(b, "spawn_outside_pipi_render", fmt.Sprintf("spawn %d,%d render %d..%d/%d..%d",
+			b.Spawn.X, b.Spawn.Y, render.X0, render.X1, render.Y0, render.Y1))
+	}
+	for i, p := range b.Portals {
+		if !render.Contains(p.SrcX, p.SrcY) {
+			add(b, "portal_src_outside_pipi_render", fmt.Sprintf("portal[%d] src %d,%d render %d..%d/%d..%d",
+				i, p.SrcX, p.SrcY, render.X0, render.X1, render.Y0, render.Y1))
+		}
 	}
 }

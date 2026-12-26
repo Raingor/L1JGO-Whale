@@ -83,7 +83,7 @@ func sendMapIDForTest(t *testing.T, table *data.MapBindingTable, mapID int16) []
 // 且尾端回報的是「版本切片後」實際生效的綁定：L1JGO_MAP_BINDING_VERSION=6 時 batch4 圖（例 309、480、440）
 // 沒有任何綁定、28 仍是 v6；=5 時 batch3 圖（例 28、308）沒有任何綁定、21 仍是 v5；=4 時 batch2 圖（例 21）
 // 沒有任何綁定、20 仍是 v4；=3 時 20 沒有綁定、53 只有 v3；=2 時 53 回到 v2 fallback；=1 時只剩 2005 基準。
-// map 304（bounds_mismatch，主 Agent 裁定 hold）在任何切片都不得有綁定。
+// v8（batch5）6 張（304、25、26、27、303、450）在 =7 及更早的切片都不得有綁定；map 4（素材缺口）任何切片都不得有綁定。
 func TestSendMapIDReportsServerBindingTail(t *testing.T) {
 	full, err := data.LoadMapBindings("../../data/yaml/map_bindings.yaml")
 	if err != nil {
@@ -103,7 +103,13 @@ func TestSendMapIDReportsServerBindingTail(t *testing.T) {
 		{"v7/map440", 0, 440, 7, "b-440-pipi-terrain-0007", "pipi_public_native_terrain_v341"},
 		{"v7/map28", 0, 28, 6, "b-28-pipi-terrain-0006", "pipi_public_native_terrain_v341"},
 		{"v7/map21", 0, 21, 5, "b-21-pipi-terrain-0005", "pipi_public_native_terrain_v341"},
-		{"hold/map304-no-binding", 0, 304, 0, "", ""},
+		{"v8/map304", 0, 304, 8, "b-304-pipi-terrain-0008", "pipi_public_native_terrain_v341"},
+		{"v8/map25", 0, 25, 8, "b-25-pipi-terrain-0008", "pipi_public_native_terrain_v341"},
+		{"v8/map26", 0, 26, 8, "b-26-pipi-terrain-0008", "pipi_public_native_terrain_v341"},
+		{"v8/map27", 0, 27, 8, "b-27-pipi-terrain-0008", "pipi_public_native_terrain_v341"},
+		{"v8/map303", 0, 303, 8, "b-303-pipi-terrain-0008", "pipi_public_native_terrain_v341"},
+		{"v8/map450", 0, 450, 8, "b-450-pipi-terrain-0008", "pipi_public_native_terrain_v341"},
+		{"v8/map4-no-binding", 0, 4, 0, "", ""},
 		{"v6/map28", 0, 28, 6, "b-28-pipi-terrain-0006", "pipi_public_native_terrain_v341"},
 		{"v6/map1", 0, 1, 6, "b-1-pipi-terrain-0006", "pipi_public_native_terrain_v341"},
 		{"v6/map308", 0, 308, 6, "b-308-pipi-terrain-0006", "pipi_public_native_terrain_v341"},
@@ -115,6 +121,12 @@ func TestSendMapIDReportsServerBindingTail(t *testing.T) {
 		{"slice6/map304-no-binding", 6, 304, 0, "", ""},
 		{"slice7/map309", 7, 309, 7, "b-309-pipi-terrain-0007", "pipi_public_native_terrain_v341"},
 		{"slice7/map304-no-binding", 7, 304, 0, "", ""},
+		{"slice7/map25-no-binding", 7, 25, 0, "", ""},
+		{"slice7/map303-no-binding", 7, 303, 0, "", ""},
+		{"slice7/map450-no-binding", 7, 450, 0, "", ""},
+		{"slice8/map304", 8, 304, 8, "b-304-pipi-terrain-0008", "pipi_public_native_terrain_v341"},
+		{"slice8/map303", 8, 303, 8, "b-303-pipi-terrain-0008", "pipi_public_native_terrain_v341"},
+		{"slice8/map4-no-binding", 8, 4, 0, "", ""},
 		{"slice5/map28-no-binding", 5, 28, 0, "", ""},
 		{"slice5/map1-no-binding", 5, 1, 0, "", ""},
 		{"slice5/map308-no-binding", 5, 308, 0, "", ""},
