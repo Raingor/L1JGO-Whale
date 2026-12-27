@@ -62,6 +62,10 @@ const (
 	// PipiTerrainLicenseResearchOnly：素材授權狀態（僅個人研究、禁商業、不進 Git、不部署）。
 	PipiTerrainLicenseResearchOnly = "research_only_no_commercial_no_git"
 
+	// PipiAtlasIntegrityPartialMissing：已明確宣告 missing_tilesets（來源端空檔），其餘 atlas 齊全；
+	// 未宣告的缺 atlas 一律 fail-closed。
+	PipiAtlasIntegrityPartialMissing = "partial_missing_atlas"
+
 	// PortalsSourceWhaleFallback：皮皮公開資料沒有 portal 欄位，門/出口用 Whale 本機 portal_list。
 	PortalsSourceWhaleFallback = "whale_local_fallback"
 	// NpcPosSourceWhaleSpawnList：NPC 定點用 Whale 自己的 spawn_list（皮皮 NPC 座標需登入 → CHECK）。
@@ -147,7 +151,12 @@ type BindingPipiTerrain struct {
 	GridCells    []int   `yaml:"grid_cells"`    // [w,h] = map.json 的 x1-x0+1 / y1-y0+1
 	Blocks       [][]int `yaml:"blocks"`        // [[bx,by]...] = map.json 的 blocks（世界格 / block_cells）
 	TilesetCount int     `yaml:"tileset_count"` // 該圖唯一 tileset（atlas）數
-	EdgesCheck   string  `yaml:"edges_check"`   // identical | identical_except_check
+	// MissingTilesets：明確宣告來源端缺檔的 atlas id（例如 map 4 的 1703）。只有連同
+	// AtlasIntegrity=partial_missing_atlas 與 MissingAtlasUses>0 一起宣告才被接受；其餘 atlas 必須存在。
+	MissingTilesets  []int  `yaml:"missing_tilesets"`
+	AtlasIntegrity   string `yaml:"atlas_integrity"`
+	MissingAtlasUses int    `yaml:"missing_atlas_uses"`
+	EdgesCheck       string `yaml:"edges_check"` // identical | identical_except_check
 	// BoundsPolicy 宣告皮皮地形格網與 Whale map_list bounds 的關係；空字串 = equal_to_map_bounds
 	// （v3–v7 的 80 張圖）。非 equal 的政策必須由 Validate 的差異區走位證明背書，不是放行旗標。
 	BoundsPolicy string `yaml:"bounds_policy"`
@@ -761,6 +770,35 @@ func validatePilotTerrain(b *MapBinding, add func(*MapBinding, string, string)) 
 	}
 	if t.TilesetCount <= 0 {
 		add(b, "invalid_pipi_tileset_count", fmt.Sprintf("tileset_count=%d", t.TilesetCount))
+	}
+	// 缺 atlas 只能「明確宣告」：missing_tilesets 非空時必須同時有 partial_missing_atlas 與 uses>0，
+	// 且 id 不得重複/非正數；沒有宣告就不能有缺 atlas（素材端檢查見 gen_wb_pipi_terrain_config.py
+	// --assets-root，未宣告的缺檔一律 fail-closed）。
+	if len(t.MissingTilesets) > 0 {
+		if t.AtlasIntegrity != PipiAtlasIntegrityPartialMissing {
+			add(b, "invalid_pipi_atlas_integrity", fmt.Sprintf("atlas_integrity=%q", t.AtlasIntegrity))
+		}
+		if t.MissingAtlasUses <= 0 {
+			add(b, "invalid_pipi_missing_atlas_uses", fmt.Sprintf("missing_atlas_uses=%d", t.MissingAtlasUses))
+		}
+		seen := map[int]bool{}
+		for _, id := range t.MissingTilesets {
+			if id <= 0 {
+				add(b, "invalid_pipi_missing_tileset", fmt.Sprintf("missing_tilesets 含 %d", id))
+				continue
+			}
+			if seen[id] {
+				add(b, "duplicate_pipi_missing_tileset", fmt.Sprintf("missing_tilesets 重複 %d", id))
+			}
+			seen[id] = true
+		}
+	} else {
+		if t.AtlasIntegrity != "" {
+			add(b, "invalid_pipi_atlas_integrity", fmt.Sprintf("atlas_integrity=%q 但沒有 missing_tilesets", t.AtlasIntegrity))
+		}
+		if t.MissingAtlasUses != 0 {
+			add(b, "invalid_pipi_missing_atlas_uses", fmt.Sprintf("missing_atlas_uses=%d 但沒有 missing_tilesets", t.MissingAtlasUses))
+		}
 	}
 	switch t.EdgesCheck {
 	case PipiEdgesIdentical, PipiEdgesIdenticalExceptCheck:

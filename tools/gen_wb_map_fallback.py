@@ -15,7 +15,7 @@ WB_MAP_TILES 通行位元（一樣只取 Whale map/<id>.txt bit0-1，不含任�
 本檔只給 Whale 權威的通行位元；scene（bg）仍只給 3 筆 v2 fallback，不動。
 注意：batch1 15 張圖的 pipi edges 與 Whale 走位位元有 3.2–6.9% 差異，batch2 4 張圖
 （59、75、3、521；v5）、batch3 24 張（v6）、batch4 7 張（v7：309、69、244、70、1017、0、440）、
-batch5 6 張（v8：304、25、26、27、303、450）
+batch5 6 張（v8：304、25、26、27、303、450）與 batch6 map 4（v9：Mainland Aden，602 blocks；missing_tilesets=[1703]）
 也是 identical_except_check（CHECK，未解讀）（綁定 pipi_terrain.edges_check=identical_except_check，CHECK）→ 鏡射一律用 Whale
 （walk_mask_source=whale_tiles），小地圖畫的是 Whale 通行位元，不是皮皮地形縮圖。
 
@@ -220,14 +220,14 @@ def build(frontend_root):
     out.append(" * Generator: L1JGO-Whale/tools/gen_wb_map_fallback.py（--check 可驗證是否同步）。")
     out.append(f" * Source of truth: L1JGO-Whale/data/yaml/map_bindings.yaml（mapping_version "
                f"{bindings_doc['mapping_version']}；本檔鏡射 status=fallback_candidate 的 "
-               f"{len(fallbacks)} 筆 v2 fallback 綁定 = v3–v8 的回退點，另補 "
+               f"{len(fallbacks)} 筆 v2 fallback 綁定 = v3–v9 的回退點，另補 "
                f"{len(pilot_tiles)} 筆 status=pilot_import_candidate 圖的 Whale 通行位元）+ map/<id>.txt 通行位元。")
-    out.append(" * 皮皮公開原生地形（mapping_version 3–8）的「呈現」由 js/46-wb-pipi-terrain-config.js + "
+    out.append(" * 皮皮公開原生地形（mapping_version 3–9）的「呈現」由 js/46-wb-pipi-terrain-config.js + "
                "js/47-wb-pipi-terrain.js 負責；停用那兩個檔就回到本檔的 v2 Classic fallback 呈現（3 張圖）"
                "或 Whale 原生「此區域尚未提供地圖」（其餘圖）。")
     out.append(" * 本檔的 WB_MAP_TILES 一律是 Whale map/<id>.txt 的 bit0-1（walk_mask_source=whale_tiles）："
                "batch1 15 張圖的 pipi edges 與 Whale 走位位元有 3.2–6.9% 差異，"
-               "batch3 24 張（v6）、batch4 7 張（v7）與 batch5 6 張（v8：304、25、26、27、303、450）也是 identical_except_check"
+               "batch3 24 張（v6）、batch4 7 張（v7）與 batch5 6 張（v8：304、25、26、27、303、450）與 batch6 map 4（v9：Mainland Aden，602 blocks；missing_tilesets=[1703]）也是 identical_except_check"
                "（綁定 pipi_terrain.edges_check=identical_except_check，CHECK），"
                "所以小地圖/走路預測/尋路/本地預檢都用 Whale 權威，不是皮皮地形縮圖。")
     out.append(" * 這些圖面是既有合法本機 Classic 逐區圖，不是皮皮原圖：")

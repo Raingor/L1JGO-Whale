@@ -42,15 +42,21 @@
 #   map_list 的 start_y 32704→32768 對齊 map/304.txt 256 列後 bounds 相等，policy=equal）+ 5 張
 #   GRID_DIFF（25/26/27 policy=pipi_render_within_map_bounds；303/450 policy=pipi_render_covers_map_bounds）
 #   → 公開圖 86 張（除 map 4 素材缺口外全部）。
+#   mapping_version 9（2026-12-27）：batch6 1 筆（binding_version 9）：map 4（Mainland Aden /
+#   Whale [新版] 亞丁大陸，602 blocks，1856x1536，bounds 32448..34303 / 32064..33599，
+#   bounds_policy=equal_to_map_bounds；edges_check=identical_except_check；missing_tilesets=[1703]、
+#   atlas_integrity=partial_missing_atlas、missing_atlas_uses=256（objects 256 codes 435968–436223；
+#   floor/decor 0）；rollback_ref=whale_native_tiles）→ 公開圖 87 張（86 + map 4）、1,621 blocks。
 #   同一張內部地圖可以有多個版本：索引以 binding_version 最大者為準（新取代舊），舊版留在檔案裡
 #   當回退點；Validate 只在「同一張圖、同一版本」重複時才算 duplicate。
-#   回退：L1JGO_MAP_BINDING_VERSION=8（預設）86 張（3 試點 + 17 batch1 + 13 batch2 + 39 batch3 + 8 batch4 + 6 batch5）；
+#   回退：L1JGO_MAP_BINDING_VERSION=9（預設）87 張（3 試點 + 17 batch1 + 13 batch2 + 39 batch3 + 8 batch4 + 6 batch5 + map 4）；
+#         =8 只剩 86 張（map 4 沒有 v9，回 Whale 原生呈現；1,019 blocks）；
 #         =7 只剩 80 張（batch5 6 張沒有綁定：304/25/26/27/303/450 回 Whale 原生呈現）；
 #         =6 只剩 3 試點 + 17 batch1 + 13 batch2 + 39 batch3（72 張，batch4 8 張沒有綁定）；
 #         =5 只剩 3 張試點 + 17 張 batch1 + 13 張 batch2（34 張）；
 #         =4 只剩 3 張試點 + 17 張 batch1（20 張）；=3 只剩 3 張試點圖；
 #         =2 回 v2 Classic fallback；=1 只載入 binding_version <= 1（2005 基準），53/63/72 回到 Whale 原生呈現。
-mapping_version: 8
+mapping_version: 9
 bindings:
   # ── mapping_version 1 baseline（現況，未改動行為；本版只補 camera_clamp/source_image 描述） ──
   # 現況基準：Whale 內部地圖 2005（map_list.yaml 名稱「隱藏之谷」），前端以 Classic 場景圖
@@ -6773,3 +6779,516 @@ bindings:
     persistence_impact: 450 沒有 characters 預設位置；沿用同一內部 map id 與 Whale map_list bounds（皮皮 render bounds 32576..32831/32768..32959），既有存檔 (x,y,map_id) 不需轉換，bookmarks/map_times 以 map_id 為鍵不變
     rollback_ref: whale_native_tiles
     evidence: "batch5（work/A/round2/batch4g）：map.json id=450 name=拉斯塔巴德正門 x0..y1=32640..32831/32768..32959 blocks=10; bounds_policy=pipi_render_covers_map_bounds（皮皮 render bounds ⊃ Whale map_list bounds；綁定 bounds 仍是 Whale 權威不擴張，皮皮多出的格走位 0；Validate 逐格證明）；Whale map_list bounds 32640..32831/32768..32959（map/450.txt 192x192 == map_list）; 差異區 12288 格 Whale 走位 0 （B 獨立重算 runs/batch5/batch5-facts.json）; tilesets: 180 個 atlas（全 384x384 VP8L，本機 research 已齊，本機合計 86 圖 / 1918 atlas）; edges: A BATCH4G-MAPS.csv/batch4a edges_status=identical_except_check（走位位元與 Whale map/450.txt 有差（CHECK 未解讀；walk_mask_source=whale_tiles，碰撞權威仍是 Whale）；B 獨立重比 runs/batch5/pipi-edges-check-6.json 相同）; 皮皮 zone: PIPI-ZONES.csv zone=拉斯塔巴德正門（zone/zone_spawn = 皮皮 manifest zones 原值（zone_source=pipi_manifest_zones, zone_spawn_source=pipi_manifest_zones））; zone_spawn=32735,32863（grid_center=False）; runtime spawn: 32694,32863 —— 皮皮 zone_spawn 不可當 runtime spawn（fallback_reason=pipi_edges_not_passable；pipi_passable=False、whale_passable=True）；改用距 zone_spawn 最近、pipi edges 與 Whale 兩邊都可通行的格（曼哈頓距離 41，切比雪夫 41）; Whale 進圖點: map 400 (33005,32764) → 450 (32656,32854); map 400 (33005,32763) → 450 (32656,32853); map 400 (33005,32762) → 450 (32656,32852)（portal_list 未改，仍為 Whale 權威）; map/450.txt sha256 41900635bc4254596ab1309276298f768640ecaec4c1285fe89116ac4aa1ebab; map 4（亞丁大陸 602 blocks）atlas 1703 來源空檔 → 素材未齊、本輪無 v8 綁定; 授權: work/A/round2/AUTH-20261225.md → 只本機研究、不進 Git、不部署"
+
+  # ── mapping_version 9：batch6 map 4 Mainland Aden（602 blocks；皮皮公開原生地形；B11 2026-12-27）──
+  - binding_id: b-4-pipi-terrain-0009
+    binding_version: 9
+    status: pilot_import_candidate
+    source_kind: pipi_public_native_terrain_v341
+    pipi_map_id: '4'
+    internal_map_id: 4
+    grid:
+      tile_px: 24   # = pipi_terrain.tile_size（24x24 sprite 格）；投影見 pipi_terrain.projection
+      pixel_origin_x: 0
+      pixel_origin_y: 0
+      origin_world_x: 32448
+      origin_world_y: 32064
+    pipi_terrain:
+      asset_base: research/pipi-native-terrain-v341/
+      revision: '3.4.341'
+      projection: isometric
+      tile_size: 24
+      cell_w: 48
+      cell_h: 24
+      block_cells: 64
+      grid_cells: [1856, 1536]
+      bounds_policy: equal_to_map_bounds
+      blocks: [[507, 512], [508, 503], [508, 504], [508, 505], [508, 506], [508, 507], [508, 508], [508, 509], [508, 510], [508, 511], [508, 512], [508, 513], [508, 514], [508, 515], [508, 516], [508, 517], [508, 518], [508, 519], [508, 520], [508, 521], [508, 522], [508, 523], [509, 503], [509, 504], [509, 505], [509, 506], [509, 507], [509, 508], [509, 509], [509, 510], [509, 511], [509, 512], [509, 513], [509, 514], [509, 515], [509, 516], [509, 517], [509, 518], [509, 519], [509, 520], [509, 521], [509, 522], [509, 523], [510, 503], [510, 504], [510, 505], [510, 506], [510, 507], [510, 508], [510, 509], [510, 510], [510, 511], [510, 512], [510, 513], [510, 514], [510, 515], [510, 516], [510, 517], [510, 518], [510, 519], [510, 520], [510, 521], [510, 522], [510, 523], [511, 503], [511, 504], [511, 505], [511, 506], [511, 507], [511, 508], [511, 509], [511, 510], [511, 511], [511, 512], [511, 513], [511, 514], [511, 515], [511, 516], [511, 517], [511, 518], [511, 519], [511, 520], [511, 521], [511, 522], [511, 523], [512, 503], [512, 504], [512, 505], [512, 506], [512, 507], [512, 508], [512, 509], [512, 510], [512, 511], [512, 512], [512, 513], [512, 514], [512, 515], [512, 516], [512, 517], [512, 518], [512, 519], [512, 520], [512, 521], [512, 522], [512, 523], [513, 503], [513, 504], [513, 505], [513, 506], [513, 507], [513, 508], [513, 509], [513, 510], [513, 511], [513, 512], [513, 513], [513, 514], [513, 515], [513, 516], [513, 517], [513, 518], [513, 519], [513, 520], [513, 521], [513, 522], [513, 523], [514, 503], [514, 504], [514, 505], [514, 506], [514, 507], [514, 508], [514, 509], [514, 510], [514, 511], [514, 512], [514, 513], [514, 514], [514, 515], [514, 516], [514, 517], [514, 518], [514, 519], [514, 520], [514, 521], [514, 522], [514, 523], [514, 524], [515, 503], [515, 504], [515, 505], [515, 506], [515, 507], [515, 508], [515, 509], [515, 510], [515, 511], [515, 512], [515, 513], [515, 514], [515, 515], [515, 516], [515, 517], [515, 518], [515, 519], [515, 520], [515, 521], [515, 522], [515, 523], [516, 503], [516, 504], [516, 505], [516, 506], [516, 507], [516, 508], [516, 509], [516, 510], [516, 511], [516, 512], [516, 513], [516, 514], [516, 515], [516, 516], [516, 517], [516, 518], [516, 519], [516, 520], [516, 521], [516, 522], [516, 523], [517, 503], [517, 504], [517, 505], [517, 506], [517, 507], [517, 508], [517, 509], [517, 510], [517, 511], [517, 512], [517, 513], [517, 514], [517, 515], [517, 516], [517, 517], [517, 518], [517, 519], [517, 520], [517, 521], [517, 522], [517, 523], [518, 503], [518, 504], [518, 505], [518, 506], [518, 507], [518, 508], [518, 509], [518, 510], [518, 511], [518, 512], [518, 513], [518, 514], [518, 515], [518, 516], [518, 517], [518, 518], [518, 519], [518, 520], [518, 521], [518, 522], [518, 523], [519, 503], [519, 504], [519, 505], [519, 506], [519, 507], [519, 508], [519, 509], [519, 510], [519, 511], [519, 512], [519, 513], [519, 514], [519, 515], [519, 516], [519, 517], [519, 518], [519, 519], [519, 520], [519, 521], [519, 522], [519, 523], [520, 503], [520, 504], [520, 505], [520, 506], [520, 507], [520, 508], [520, 509], [520, 510], [520, 511], [520, 512], [520, 513], [520, 514], [520, 515], [520, 516], [520, 517], [520, 518], [520, 519], [520, 520], [520, 521], [520, 522], [520, 523], [521, 503], [521, 504], [521, 505], [521, 506], [521, 507], [521, 508], [521, 509], [521, 510], [521, 511], [521, 512], [521, 513], [521, 514], [521, 515], [521, 516], [521, 517], [521, 518], [521, 519], [521, 520], [521, 521], [521, 522], [521, 523], [522, 503], [522, 504], [522, 505], [522, 506], [522, 507], [522, 508], [522, 509], [522, 510], [522, 511], [522, 512], [522, 513], [522, 514], [522, 515], [522, 516], [522, 517], [522, 518], [522, 519], [522, 520], [522, 521], [522, 522], [522, 523], [523, 502], [523, 503], [523, 504], [523, 505], [523, 506], [523, 507], [523, 508], [523, 509], [523, 510], [523, 511], [523, 512], [523, 513], [523, 514], [523, 515], [523, 516], [523, 517], [523, 518], [523, 519], [523, 520], [523, 521], [523, 522], [523, 523], [524, 502], [524, 503], [524, 504], [524, 505], [524, 506], [524, 507], [524, 508], [524, 509], [524, 510], [524, 511], [524, 512], [524, 513], [524, 514], [524, 515], [524, 516], [524, 517], [524, 518], [524, 519], [524, 520], [524, 521], [524, 522], [524, 523], [525, 502], [525, 503], [525, 504], [525, 505], [525, 506], [525, 507], [525, 508], [525, 509], [525, 510], [525, 511], [525, 512], [525, 513], [525, 514], [525, 515], [525, 516], [525, 517], [525, 518], [525, 519], [525, 520], [525, 521], [525, 522], [525, 523], [526, 501], [526, 502], [526, 503], [526, 504], [526, 505], [526, 506], [526, 507], [526, 508], [526, 509], [526, 510], [526, 511], [526, 512], [526, 513], [526, 514], [526, 515], [526, 516], [526, 517], [526, 518], [526, 519], [526, 520], [526, 521], [526, 522], [526, 523], [527, 502], [527, 503], [527, 504], [527, 505], [527, 506], [527, 507], [527, 508], [527, 509], [527, 510], [527, 511], [527, 512], [527, 513], [527, 514], [527, 515], [527, 516], [527, 517], [527, 518], [527, 519], [527, 520], [527, 521], [527, 522], [527, 523], [528, 503], [528, 504], [528, 505], [528, 506], [528, 507], [528, 508], [528, 509], [528, 510], [528, 511], [528, 512], [528, 513], [528, 514], [528, 515], [528, 516], [528, 517], [528, 518], [528, 519], [528, 520], [528, 521], [528, 522], [528, 523], [529, 503], [529, 504], [529, 505], [529, 506], [529, 507], [529, 508], [529, 509], [529, 510], [529, 511], [529, 512], [529, 513], [529, 514], [529, 515], [529, 516], [529, 517], [529, 518], [529, 519], [529, 520], [529, 521], [529, 522], [529, 523], [530, 502], [530, 503], [530, 504], [530, 505], [530, 506], [530, 507], [530, 508], [530, 509], [530, 510], [530, 511], [530, 512], [530, 513], [530, 514], [530, 515], [530, 516], [530, 517], [530, 518], [530, 519], [530, 520], [530, 521], [530, 522], [530, 523], [531, 502], [531, 503], [531, 504], [531, 505], [531, 506], [531, 507], [531, 508], [531, 509], [531, 510], [531, 511], [531, 512], [531, 513], [531, 514], [531, 515], [531, 516], [531, 517], [531, 518], [531, 519], [531, 520], [531, 521], [531, 522], [531, 523], [532, 502], [532, 503], [532, 504], [532, 505], [532, 506], [532, 507], [532, 508], [532, 509], [532, 510], [532, 511], [532, 512], [532, 513], [532, 514], [532, 515], [532, 516], [532, 517], [532, 518], [532, 519], [532, 520], [532, 521], [532, 522], [532, 523], [533, 502], [533, 503], [533, 504], [533, 505], [533, 506], [533, 507], [533, 508], [533, 509], [533, 510], [533, 511], [533, 512], [533, 513], [533, 514], [533, 515], [533, 516], [533, 517], [533, 518], [533, 519], [533, 520], [533, 521], [533, 522], [533, 523], [534, 502], [534, 503], [534, 504], [534, 505], [534, 506], [534, 507], [534, 508], [534, 509], [534, 510], [534, 511], [534, 512], [534, 513], [534, 514], [534, 515], [534, 516], [534, 517], [534, 518], [534, 519], [534, 520], [534, 521], [534, 522], [534, 523], [535, 502], [535, 503], [535, 504], [535, 505], [535, 506], [535, 507], [535, 508], [535, 509], [535, 510], [535, 511], [535, 512], [535, 513], [535, 514], [535, 515], [535, 516], [535, 517], [535, 518], [535, 519], [535, 520], [535, 521], [535, 522], [535, 523]]
+      tileset_count: 1880
+      missing_tilesets: [1703]
+      atlas_integrity: partial_missing_atlas
+      missing_atlas_uses: 256
+      edges_check: identical_except_check
+      zone: 銀騎士村
+      zone_spawn: {x: 33083, y: 33387}
+      license: research_only_no_commercial_no_git
+    bounds:
+      x0: 32448
+      x1: 34303
+      y0: 32064
+      y1: 33599
+    bounds_verified: true
+    camera_clamp: map_bounds
+    walk_mask_source: whale_tiles
+    portals_source: whale_local_fallback
+    npc_pos_source: whale_spawn_list
+    spawn:
+      x: 33083
+      y: 33387
+      heading: 0   # 皮皮無 heading；沿用 Whale 進圖點朝向
+    portals:
+      - kind: door
+        src_x: 32682
+        src_y: 33387
+        dst_map_id: 4
+        dst_x: 32683
+        dst_y: 33381
+        note: '[新版] 亞丁大陸 → 同圖傳送點（portal_list src 32682,33387）（portals_source=whale_local_fallback；皮皮 portal 欄位 UNKNOWN/CHECK）'
+      - kind: door
+        src_x: 32683
+        src_y: 33381
+        dst_map_id: 4
+        dst_x: 32682
+        dst_y: 33387
+        note: '[新版] 亞丁大陸 → 同圖傳送點（portal_list src 32683,33381）（portals_source=whale_local_fallback；皮皮 portal 欄位 UNKNOWN/CHECK）'
+      - kind: door
+        src_x: 33176
+        src_y: 32749
+        dst_map_id: 4
+        dst_x: 33175
+        dst_y: 32754
+        note: '[新版] 亞丁大陸 → 同圖傳送點（portal_list src 33176,32749）（portals_source=whale_local_fallback；皮皮 portal 欄位 UNKNOWN/CHECK）'
+      - kind: door
+        src_x: 33175
+        src_y: 32754
+        dst_map_id: 4
+        dst_x: 33176
+        dst_y: 32749
+        note: '[新版] 亞丁大陸 → 同圖傳送點（portal_list src 33175,32754）（portals_source=whale_local_fallback；皮皮 portal 欄位 UNKNOWN/CHECK）'
+      - kind: cross_map
+        src_x: 32540
+        src_y: 32728
+        dst_map_id: 6
+        dst_x: 32735
+        dst_y: 32795
+        note: '[新版] 亞丁大陸 → 亞丁大陸往說話之島的船（portal_list src 32540,32728）（portals_source=whale_local_fallback；皮皮 portal 欄位 UNKNOWN/CHECK）'
+      - kind: cross_map
+        src_x: 32542
+        src_y: 32728
+        dst_map_id: 6
+        dst_x: 32735
+        dst_y: 32795
+        note: '[新版] 亞丁大陸 → 亞丁大陸往說話之島的船（portal_list src 32542,32728）（portals_source=whale_local_fallback；皮皮 portal 欄位 UNKNOWN/CHECK）'
+      - kind: cross_map
+        src_x: 32543
+        src_y: 32728
+        dst_map_id: 6
+        dst_x: 32735
+        dst_y: 32795
+        note: '[新版] 亞丁大陸 → 亞丁大陸往說話之島的船（portal_list src 32543,32728）（portals_source=whale_local_fallback；皮皮 portal 欄位 UNKNOWN/CHECK）'
+      - kind: cross_map
+        src_x: 32544
+        src_y: 32728
+        dst_map_id: 6
+        dst_x: 32735
+        dst_y: 32795
+        note: '[新版] 亞丁大陸 → 亞丁大陸往說話之島的船（portal_list src 32544,32728）（portals_source=whale_local_fallback；皮皮 portal 欄位 UNKNOWN/CHECK）'
+      - kind: cross_map
+        src_x: 32728
+        src_y: 32929
+        dst_map_id: 7
+        dst_x: 32812
+        dst_y: 32724
+        note: '[新版] 亞丁大陸 → [舊版] 古魯丁地下監獄 1樓（portal_list src 32728,32929）（portals_source=whale_local_fallback；皮皮 portal 欄位 UNKNOWN/CHECK）'
+      - kind: cross_map
+        src_x: 33170
+        src_y: 32759
+        dst_map_id: 15
+        dst_x: 32735
+        dst_y: 32812
+        note: '[新版] 亞丁大陸 → 肯特內城（portal_list src 33170,32759）（portals_source=whale_local_fallback；皮皮 portal 欄位 UNKNOWN/CHECK）'
+      - kind: cross_map
+        src_x: 33179
+        src_y: 32743
+        dst_map_id: 15
+        dst_x: 32743
+        dst_y: 32783
+        note: '[新版] 亞丁大陸 → 肯特內城（portal_list src 33179,32743）（portals_source=whale_local_fallback；皮皮 portal 欄位 UNKNOWN/CHECK）'
+      - kind: cross_map
+        src_x: 33171
+        src_y: 32759
+        dst_map_id: 15
+        dst_x: 32736
+        dst_y: 32812
+        note: '[新版] 亞丁大陸 → 肯特內城（portal_list src 33171,32759）（portals_source=whale_local_fallback；皮皮 portal 欄位 UNKNOWN/CHECK）'
+      - kind: cross_map
+        src_x: 33194
+        src_y: 32457
+        dst_map_id: 16
+        dst_x: 32744
+        dst_y: 32813
+        note: '[新版] 亞丁大陸 → 哈汀研究所（portal_list src 33194,32457）（portals_source=whale_local_fallback；皮皮 portal 欄位 UNKNOWN/CHECK）'
+      - kind: cross_map
+        src_x: 33053
+        src_y: 32329
+        dst_map_id: 17
+        dst_x: 32747
+        dst_y: 32809
+        note: '[新版] 亞丁大陸 → 娜魯帕洞穴（portal_list src 33053,32329）（portals_source=whale_local_fallback；皮皮 portal 欄位 UNKNOWN/CHECK）'
+      - kind: cross_map
+        src_x: 33054
+        src_y: 32329
+        dst_map_id: 17
+        dst_x: 32747
+        dst_y: 32809
+        note: '[新版] 亞丁大陸 → 娜魯帕洞穴（portal_list src 33054,32329）（portals_source=whale_local_fallback；皮皮 portal 欄位 UNKNOWN/CHECK）'
+      - kind: cross_map
+        src_x: 32938
+        src_y: 32284
+        dst_map_id: 19
+        dst_x: 32805
+        dst_y: 32724
+        note: '[新版] 亞丁大陸 → 妖精森林地監 1樓（portal_list src 32938,32284）（portals_source=whale_local_fallback；皮皮 portal 欄位 UNKNOWN/CHECK）'
+      - kind: cross_map
+        src_x: 33138
+        src_y: 33357
+        dst_map_id: 22
+        dst_x: 32769
+        dst_y: 32767
+        note: '[新版] 亞丁大陸 → 傑瑞德的試煉地監（portal_list src 33138,33357）（portals_source=whale_local_fallback；皮皮 portal 欄位 UNKNOWN/CHECK）'
+      - kind: cross_map
+        src_x: 32970
+        src_y: 33511
+        dst_map_id: 25
+        dst_x: 32809
+        dst_y: 32810
+        note: '[新版] 亞丁大陸 → 騎士洞穴 1樓（portal_list src 32970,33511）（portals_source=whale_local_fallback；皮皮 portal 欄位 UNKNOWN/CHECK）'
+      - kind: cross_map
+        src_x: 32951
+        src_y: 33502
+        dst_map_id: 25
+        dst_x: 32739
+        dst_y: 32805
+        note: '[新版] 亞丁大陸 → 騎士洞穴 1樓（portal_list src 32951,33502）（portals_source=whale_local_fallback；皮皮 portal 欄位 UNKNOWN/CHECK）'
+      - kind: cross_map
+        src_x: 32927
+        src_y: 33515
+        dst_map_id: 26
+        dst_x: 32803
+        dst_y: 32815
+        note: '[新版] 亞丁大陸 → 騎士洞穴 2樓（portal_list src 32927,33515）（portals_source=whale_local_fallback；皮皮 portal 欄位 UNKNOWN/CHECK）'
+      - kind: cross_map
+        src_x: 32910
+        src_y: 33503
+        dst_map_id: 26
+        dst_x: 32733
+        dst_y: 32813
+        note: '[新版] 亞丁大陸 → 騎士洞穴 2樓（portal_list src 32910,33503）（portals_source=whale_local_fallback；皮皮 portal 欄位 UNKNOWN/CHECK）'
+      - kind: cross_map
+        src_x: 32880
+        src_y: 33511
+        dst_map_id: 27
+        dst_x: 32807
+        dst_y: 32813
+        note: '[新版] 亞丁大陸 → 騎士洞穴 3樓（portal_list src 32880,33511）（portals_source=whale_local_fallback；皮皮 portal 欄位 UNKNOWN/CHECK）'
+      - kind: cross_map
+        src_x: 32677
+        src_y: 33392
+        dst_map_id: 29
+        dst_x: 32734
+        dst_y: 32816
+        note: '[新版] 亞丁大陸 → 風木城內城（portal_list src 32677,33392）（portals_source=whale_local_fallback；皮皮 portal 欄位 UNKNOWN/CHECK）'
+      - kind: cross_map
+        src_x: 32678
+        src_y: 33392
+        dst_map_id: 29
+        dst_x: 32735
+        dst_y: 32816
+        note: '[新版] 亞丁大陸 → 風木城內城（portal_list src 32678,33392）（portals_source=whale_local_fallback；皮皮 portal 欄位 UNKNOWN/CHECK）'
+      - kind: cross_map
+        src_x: 32686
+        src_y: 33376
+        dst_map_id: 29
+        dst_x: 32741
+        dst_y: 32783
+        note: '[新版] 亞丁大陸 → 風木城內城（portal_list src 32686,33376）（portals_source=whale_local_fallback；皮皮 portal 欄位 UNKNOWN/CHECK）'
+      - kind: cross_map
+        src_x: 33395
+        src_y: 32325
+        dst_map_id: 30
+        dst_x: 32809
+        dst_y: 32737
+        note: '[新版] 亞丁大陸 → 龍之谷地監 1樓（portal_list src 33395,32325）（portals_source=whale_local_fallback；皮皮 portal 欄位 UNKNOWN/CHECK）'
+      - kind: cross_map
+        src_x: 33415
+        src_y: 32412
+        dst_map_id: 30
+        dst_x: 32810
+        dst_y: 32810
+        note: '[新版] 亞丁大陸 → 龍之谷地監 1樓（portal_list src 33415,32412）（portals_source=whale_local_fallback；皮皮 portal 欄位 UNKNOWN/CHECK）'
+      - kind: cross_map
+        src_x: 33374
+        src_y: 32385
+        dst_map_id: 30
+        dst_x: 32742
+        dst_y: 32777
+        note: '[新版] 亞丁大陸 → 龍之谷地監 1樓（portal_list src 33374,32385）（portals_source=whale_local_fallback；皮皮 portal 欄位 UNKNOWN/CHECK）'
+      - kind: cross_map
+        src_x: 33348
+        src_y: 32347
+        dst_map_id: 30
+        dst_x: 32727
+        dst_y: 32726
+        note: '[新版] 亞丁大陸 → 龍之谷地監 1樓（portal_list src 33348,32347）（portals_source=whale_local_fallback；皮皮 portal 欄位 UNKNOWN/CHECK）'
+      - kind: cross_map
+        src_x: 32755
+        src_y: 33208
+        dst_map_id: 43
+        dst_x: 32783
+        dst_y: 32751
+        note: '[新版] 亞丁大陸 → 巨蟻洞穴（portal_list src 32755,33208）（portals_source=whale_local_fallback；皮皮 portal 欄位 UNKNOWN/CHECK）'
+      - kind: cross_map
+        src_x: 32914
+        src_y: 33220
+        dst_map_id: 44
+        dst_x: 32798
+        dst_y: 32754
+        note: '[新版] 亞丁大陸 → 巨蟻洞穴（portal_list src 32914,33220）（portals_source=whale_local_fallback；皮皮 portal 欄位 UNKNOWN/CHECK）'
+      - kind: cross_map
+        src_x: 32789
+        src_y: 33255
+        dst_map_id: 45
+        dst_x: 32776
+        dst_y: 32731
+        note: '[新版] 亞丁大陸 → 巨蟻洞穴（portal_list src 32789,33255）（portals_source=whale_local_fallback；皮皮 portal 欄位 UNKNOWN/CHECK）'
+      - kind: cross_map
+        src_x: 32848
+        src_y: 33294
+        dst_map_id: 46
+        dst_x: 32787
+        dst_y: 32795
+        note: '[新版] 亞丁大陸 → 巨蟻洞穴（portal_list src 32848,33294）（portals_source=whale_local_fallback；皮皮 portal 欄位 UNKNOWN/CHECK）'
+      - kind: cross_map
+        src_x: 32839
+        src_y: 33172
+        dst_map_id: 47
+        dst_x: 32796
+        dst_y: 32745
+        note: '[新版] 亞丁大陸 → 巨蟻洞穴（portal_list src 32839,33172）（portals_source=whale_local_fallback；皮皮 portal 欄位 UNKNOWN/CHECK）'
+      - kind: cross_map
+        src_x: 32788
+        src_y: 33149
+        dst_map_id: 50
+        dst_x: 32768
+        dst_y: 32805
+        note: '[新版] 亞丁大陸 → 巨蟻洞穴（portal_list src 32788,33149）（portals_source=whale_local_fallback；皮皮 portal 欄位 UNKNOWN/CHECK）'
+      - kind: cross_map
+        src_x: 33631
+        src_y: 32660
+        dst_map_id: 52
+        dst_x: 32728
+        dst_y: 32828
+        note: '[新版] 亞丁大陸 → 奇岩內城（portal_list src 33631,32660）（portals_source=whale_local_fallback；皮皮 portal 欄位 UNKNOWN/CHECK）'
+      - kind: cross_map
+        src_x: 33632
+        src_y: 32660
+        dst_map_id: 52
+        dst_x: 32729
+        dst_y: 32828
+        note: '[新版] 亞丁大陸 → 奇岩內城（portal_list src 33632,32660）（portals_source=whale_local_fallback；皮皮 portal 欄位 UNKNOWN/CHECK）'
+      - kind: cross_map
+        src_x: 33311
+        src_y: 33061
+        dst_map_id: 53
+        dst_x: 32810
+        dst_y: 32731
+        note: '[新版] 亞丁大陸 → 奇岩地監 1樓（portal_list src 33311,33061）（portals_source=whale_local_fallback；皮皮 portal 欄位 UNKNOWN/CHECK）'
+      - kind: cross_map
+        src_x: 33627
+        src_y: 33502
+        dst_map_id: 59
+        dst_x: 32708
+        dst_y: 32789
+        note: '[新版] 亞丁大陸 → 伊娃王國地監 1樓（portal_list src 33627,33502）（portals_source=whale_local_fallback；皮皮 portal 欄位 UNKNOWN/CHECK）'
+      - kind: cross_map
+        src_x: 33523
+        src_y: 33385
+        dst_map_id: 64
+        dst_x: 32572
+        dst_y: 32862
+        note: '[新版] 亞丁大陸 → 海音內城（portal_list src 33523,33385）（portals_source=whale_local_fallback；皮皮 portal 欄位 UNKNOWN/CHECK）'
+      - kind: cross_map
+        src_x: 33522
+        src_y: 33385
+        dst_map_id: 64
+        dst_x: 32571
+        dst_y: 32862
+        note: '[新版] 亞丁大陸 → 海音內城（portal_list src 33522,33385）（portals_source=whale_local_fallback；皮皮 portal 欄位 UNKNOWN/CHECK）'
+      - kind: cross_map
+        src_x: 33631
+        src_y: 32369
+        dst_map_id: 66
+        dst_x: 32738
+        dst_y: 32868
+        note: '[新版] 亞丁大陸 → 侏儒洞穴（portal_list src 33631,32369）（portals_source=whale_local_fallback；皮皮 portal 欄位 UNKNOWN/CHECK）'
+      - kind: cross_map
+        src_x: 33675
+        src_y: 32409
+        dst_map_id: 66
+        dst_x: 32810
+        dst_y: 32934
+        note: '[新版] 亞丁大陸 → 侏儒洞穴（portal_list src 33675,32409）（portals_source=whale_local_fallback；皮皮 portal 欄位 UNKNOWN/CHECK）'
+      - kind: cross_map
+        src_x: 33734
+        src_y: 32216
+        dst_map_id: 67
+        dst_x: 32797
+        dst_y: 32746
+        note: '[新版] 亞丁大陸 → 巴拉卡斯棲息地（portal_list src 33734,32216）（portals_source=whale_local_fallback；皮皮 portal 欄位 UNKNOWN/CHECK）'
+      - kind: cross_map
+        src_x: 34041
+        src_y: 32154
+        dst_map_id: 75
+        dst_x: 32764
+        dst_y: 32902
+        note: '[新版] 亞丁大陸 → 象牙塔 1樓（portal_list src 34041,32154）（portals_source=whale_local_fallback；皮皮 portal 欄位 UNKNOWN/CHECK）'
+      - kind: cross_map
+        src_x: 34042
+        src_y: 32154
+        dst_map_id: 75
+        dst_x: 32764
+        dst_y: 32902
+        note: '[新版] 亞丁大陸 → 象牙塔 1樓（portal_list src 34042,32154）（portals_source=whale_local_fallback；皮皮 portal 欄位 UNKNOWN/CHECK）'
+      - kind: cross_map
+        src_x: 33423
+        src_y: 33502
+        dst_map_id: 83
+        dst_x: 32735
+        dst_y: 32795
+        note: '[新版] 亞丁大陸 → 往遺忘之島的船（portal_list src 33423,33502）（portals_source=whale_local_fallback；皮皮 portal 欄位 UNKNOWN/CHECK）'
+      - kind: cross_map
+        src_x: 33424
+        src_y: 33502
+        dst_map_id: 83
+        dst_x: 32735
+        dst_y: 32795
+        note: '[新版] 亞丁大陸 → 往遺忘之島的船（portal_list src 33424,33502）（portals_source=whale_local_fallback；皮皮 portal 欄位 UNKNOWN/CHECK）'
+      - kind: cross_map
+        src_x: 33425
+        src_y: 33502
+        dst_map_id: 83
+        dst_x: 32735
+        dst_y: 32795
+        note: '[新版] 亞丁大陸 → 往遺忘之島的船（portal_list src 33425,33502）（portals_source=whale_local_fallback；皮皮 portal 欄位 UNKNOWN/CHECK）'
+      - kind: cross_map
+        src_x: 34256
+        src_y: 33450
+        dst_map_id: 101
+        dst_x: 32725
+        dst_y: 32799
+        note: '[新版] 亞丁大陸 → 傲慢之塔 1樓（portal_list src 34256,33450）（portals_source=whale_local_fallback；皮皮 portal 欄位 UNKNOWN/CHECK）'
+      - kind: cross_map
+        src_x: 34256
+        src_y: 33451
+        dst_map_id: 101
+        dst_x: 32725
+        dst_y: 32799
+        note: '[新版] 亞丁大陸 → 傲慢之塔 1樓（portal_list src 34256,33451）（portals_source=whale_local_fallback；皮皮 portal 欄位 UNKNOWN/CHECK）'
+      - kind: cross_map
+        src_x: 34256
+        src_y: 33452
+        dst_map_id: 101
+        dst_x: 32725
+        dst_y: 32799
+        note: '[新版] 亞丁大陸 → 傲慢之塔 1樓（portal_list src 34256,33452）（portals_source=whale_local_fallback；皮皮 portal 欄位 UNKNOWN/CHECK）'
+      - kind: cross_map
+        src_x: 34090
+        src_y: 33203
+        dst_map_id: 300
+        dst_x: 32891
+        dst_y: 32580
+        note: '[新版] 亞丁大陸 → 亞丁內城（portal_list src 34090,33203）（portals_source=whale_local_fallback；皮皮 portal 欄位 UNKNOWN/CHECK）'
+      - kind: cross_map
+        src_x: 34096
+        src_y: 33197
+        dst_map_id: 300
+        dst_x: 32909
+        dst_y: 32570
+        note: '[新版] 亞丁大陸 → 亞丁內城（portal_list src 34096,33197）（portals_source=whale_local_fallback；皮皮 portal 欄位 UNKNOWN/CHECK）'
+      - kind: cross_map
+        src_x: 34095
+        src_y: 33197
+        dst_map_id: 300
+        dst_x: 32908
+        dst_y: 32569
+        note: '[新版] 亞丁大陸 → 亞丁內城（portal_list src 34095,33197）（portals_source=whale_local_fallback；皮皮 portal 欄位 UNKNOWN/CHECK）'
+      - kind: cross_map
+        src_x: 34091
+        src_y: 33203
+        dst_map_id: 300
+        dst_x: 32892
+        dst_y: 32580
+        note: '[新版] 亞丁大陸 → 亞丁內城（portal_list src 34091,33203）（portals_source=whale_local_fallback；皮皮 portal 欄位 UNKNOWN/CHECK）'
+      - kind: cross_map
+        src_x: 34151
+        src_y: 33382
+        dst_map_id: 301
+        dst_x: 32678
+        dst_y: 32790
+        note: '[新版] 亞丁大陸 → 傲慢之塔地下水路（portal_list src 34151,33382）（portals_source=whale_local_fallback；皮皮 portal 欄位 UNKNOWN/CHECK）'
+      - kind: cross_map
+        src_x: 33388
+        src_y: 32272
+        dst_map_id: 304
+        dst_x: 32625
+        dst_y: 32803
+        note: '[新版] 亞丁大陸 → 沉默洞穴（portal_list src 33388,32272）（portals_source=whale_local_fallback；皮皮 portal 欄位 UNKNOWN/CHECK）'
+      - kind: cross_map
+        src_x: 33388
+        src_y: 32273
+        dst_map_id: 304
+        dst_x: 32625
+        dst_y: 32803
+        note: '[新版] 亞丁大陸 → 沉默洞穴（portal_list src 33388,32273）（portals_source=whale_local_fallback；皮皮 portal 欄位 UNKNOWN/CHECK）'
+      - kind: cross_map
+        src_x: 32565
+        src_y: 33460
+        dst_map_id: 307
+        dst_x: 32761
+        dst_y: 32822
+        note: '[新版] 亞丁大陸 → 拉斯塔巴德地下洞穴 1樓（portal_list src 32565,33460）（portals_source=whale_local_fallback；皮皮 portal 欄位 UNKNOWN/CHECK）'
+      - kind: cross_map
+        src_x: 32632
+        src_y: 32761
+        dst_map_id: 17408
+        dst_x: 32743
+        dst_y: 32803
+        note: '[新版] 亞丁大陸 → 旅館房間（portal_list src 32632,32761）（portals_source=whale_local_fallback；皮皮 portal 欄位 UNKNOWN/CHECK）'
+      - kind: cross_map
+        src_x: 33437
+        src_y: 32789
+        dst_map_id: 18432
+        dst_x: 32744
+        dst_y: 32803
+        note: '[新版] 亞丁大陸 → 旅館房間（portal_list src 33437,32789）（portals_source=whale_local_fallback；皮皮 portal 欄位 UNKNOWN/CHECK）'
+      - kind: cross_map
+        src_x: 34068
+        src_y: 32254
+        dst_map_id: 19456
+        dst_x: 32744
+        dst_y: 32803
+        note: '[新版] 亞丁大陸 → 旅館房間（portal_list src 34068,32254）（portals_source=whale_local_fallback；皮皮 portal 欄位 UNKNOWN/CHECK）'
+      - kind: cross_map
+        src_x: 32628
+        src_y: 33167
+        dst_map_id: 20480
+        dst_x: 32744
+        dst_y: 32803
+        note: '[新版] 亞丁大陸 → 旅館房間（portal_list src 32628,33167）（portals_source=whale_local_fallback；皮皮 portal 欄位 UNKNOWN/CHECK）'
+      - kind: cross_map
+        src_x: 33116
+        src_y: 33379
+        dst_map_id: 21504
+        dst_x: 32744
+        dst_y: 32803
+        note: '[新版] 亞丁大陸 → 旅館房間（portal_list src 33116,33379）（portals_source=whale_local_fallback；皮皮 portal 欄位 UNKNOWN/CHECK）'
+      - kind: cross_map
+        src_x: 33605
+        src_y: 33275
+        dst_map_id: 22528
+        dst_x: 32744
+        dst_y: 32803
+        note: '[新版] 亞丁大陸 → 旅館房間（portal_list src 33605,33275）（portals_source=whale_local_fallback；皮皮 portal 欄位 UNKNOWN/CHECK）'
+    persistence_impact: 4 沒有 characters 預設位置；沿用同一內部 map id 與 Whale map_list bounds（皮皮 render bounds 32448..34303/32064..33599），既有存檔 (x,y,map_id) 不需轉換，bookmarks/map_times 以 map_id 為鍵不變
+    rollback_ref: whale_native_tiles
+    evidence: "batch6（work/A/round2/batch4d）：map.json id=4 name='Mainland Aden' x0..y1=32448..34303/32064..33599 blocks=602; bounds_policy=equal_to_map_bounds（皮皮 map.json 格網 1856x1536 == Whale map_list bounds 1856x1536）; Whale map/4.txt 1856x1536 == map_list; edges: A BATCH4D-MAPS.csv/BATCH4D-EDGES-CHECK.json edges_status=identical_except_check（B 獨立重比 runs/batch6/pipi-edges-check-1.json：重疊 2,850,816 格、走位位元差 127,222 格 = 4.46%（block 覆蓋內 126,862、覆蓋外 360）、整 byte 差 516,320 格 → CHECK 未解讀；walk_mask_source=whale_tiles，碰撞/走路/小地圖權威仍是 Whale）; tilesets: 1,880 個 atlas（927 既有 + 952 A16a/b 取得 + 1 缺 1703）; 本機 research 87 圖 / 1,621 blocks / 2,865 webp（1,918 + 947 唯一新檔，重用 927、重疊 5）; missing_tilesets=[1703]：A batch4f 紀錄 HTTP 200 / 0 bytes / ETag '0-1a164a3e8d0' → atlas_integrity=partial_missing_atlas、missing_atlas_uses=256（只用於 objects 256 次、256 個 code 435968–436223；floor 0、decor 0）；不偽造、不下載、不重試; 皮皮 zone: PIPI-ZONES.csv zone=銀騎士村（zone_source=pipi_manifest_zones, zone_spawn_source=pipi_manifest_zones）; zone_spawn=33083,33387（grid_center=False）; runtime spawn: 33083,33387 —— 與皮皮 zone_spawn 同格（pipi edges 與 Whale map/4.txt 兩邊都可通行）; Whale 進圖點: map 4 (32682,33387) → 4 (32683,33381); map 4 (32683,33381) → 4 (32682,33387); map 4 (33176,32749) → 4 (33175,32754)（portal_list 未改，仍為 Whale 權威）; map/4.txt sha256 b2a7bdaed7f4fd6f7aca8e79d34c4a3f9743af6c5309cda3046057b1754a3490；portal CHECK: 1 筆 Whale portal_list 目的座標超出 dst map bounds，未列入綁定（src 33426,33502 → map 83 (33735,32795)）; 授權: work/A/round2/AUTH-20261225.md → 只本機研究、不進 Git、不部署"

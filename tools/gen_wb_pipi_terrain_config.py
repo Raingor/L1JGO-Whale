@@ -74,6 +74,11 @@ def map_entry(binding, map_name):
         "assetBase": t["asset_base"],
         "revision": str(t["revision"]),
         "tilesets": int(t["tileset_count"]),
+        # 明確宣告的缺 atlas（來源端空檔，例如 map 4 的 1703）；前端/--assets-root 都據此 fail-closed，
+        # 不得把缺的 atlas 當成已載入。
+        "missingAtlases": [int(x) for x in (t.get("missing_tilesets") or [])],
+        **({"atlasIntegrity": t["atlas_integrity"]} if t.get("atlas_integrity") else {}),
+        **({"missingAtlasUses": int(t["missing_atlas_uses"])} if t.get("missing_atlas_uses") else {}),
         "edgesCheck": t["edges_check"],
         "cameraClamp": binding["camera_clamp"],
         "walkMaskSource": binding["walk_mask_source"],
@@ -197,6 +202,8 @@ def check_assets(assets_root, entries):
             problems.append(f"map {map_id}: map.json blocks({len(got_blocks)}) != 綁定 blocks({len(want_blocks)})")
         tilesets = set()
         codes = 0
+        missing_uses = {}
+        declared_missing = set(int(x) for x in (e.get("missingAtlases") or []))
         for bx, by in want_blocks:
             bpath = os.path.join(mdir, block_key(bx, by) + ".json")
             if not os.path.exists(bpath):
@@ -205,19 +212,51 @@ def check_assets(assets_root, entries):
             blk = json.load(open(bpath, encoding="utf-8"))
             for c in blk.get("floor", []):
                 tilesets.add(c // 256)
+                if c // 256 in declared_missing:
+                    missing_uses[c // 256] = missing_uses.get(c // 256, 0) + 1
                 codes += 1
             for rec in blk.get("decor", []):
                 tilesets.add(rec[2] // 256)
+                if rec[2] // 256 in declared_missing:
+                    missing_uses[rec[2] // 256] = missing_uses.get(rec[2] // 256, 0) + 1
                 codes += 1
             for rec in blk.get("objects", []):
                 tilesets.add(rec[3] // 256)
+                if rec[3] // 256 in declared_missing:
+                    missing_uses[rec[3] // 256] = missing_uses.get(rec[3] // 256, 0) + 1
                 codes += 1
+        # fail-closed：缺的 atlas 必須逐一在 missing_tilesets 明確宣告；未宣告的缺檔仍是 error。
+        # 其餘 atlas 必須存在且是合法非空 WebP（RIFF....WEBP）。
         missing = [t for t in sorted(tilesets) if not os.path.exists(os.path.join(assets_root, "tiles", f"{t}.webp"))]
-        if missing:
-            problems.append(f"map {map_id}: 缺 {len(missing)} 張 tileset（例：{missing[:5]}）")
+        undeclared = [t for t in missing if t not in declared_missing]
+        if undeclared:
+            problems.append(f"map {map_id}: 缺 {len(undeclared)} 張未宣告的 tileset（例：{undeclared[:5]}）")
+        present_declared = [t for t in sorted(declared_missing) if os.path.exists(os.path.join(assets_root, "tiles", f"{t}.webp"))]
+        if present_declared:
+            problems.append(f"map {map_id}: 宣告 missing_tilesets 但檔案存在（{present_declared[:5]}）")
+        unused_declared = [t for t in sorted(declared_missing) if t not in tilesets]
+        if unused_declared:
+            problems.append(f"map {map_id}: missing_tilesets 宣告了未使用的 atlas（{unused_declared[:5]}）")
+        if declared_missing:
+            if e.get("atlasIntegrity") != "partial_missing_atlas":
+                problems.append(f"map {map_id}: 有 missing_tilesets 但 atlas_integrity != partial_missing_atlas")
+            got_uses = sum(missing_uses.values())
+            if got_uses != int(e.get("missingAtlasUses") or 0):
+                problems.append(f"map {map_id}: 缺 atlas 使用次數 {got_uses} != missing_atlas_uses {e.get('missingAtlasUses')}")
+        for t in sorted(tilesets):
+            if t in declared_missing:
+                continue
+            p = os.path.join(assets_root, "tiles", f"{t}.webp")
+            if not os.path.exists(p):
+                continue
+            with open(p, "rb") as fh:
+                head = fh.read(12)
+            if len(head) < 12 or head[:4] != b"RIFF" or head[8:12] != b"WEBP":
+                problems.append(f"map {map_id}: tiles/{t}.webp 不是合法 WebP")
         if len(tilesets) != e["tilesets"]:
             problems.append(f"map {map_id}: block 內用到的 tileset 數 {len(tilesets)} != 綁定 tileset_count {e['tilesets']}")
-        stats[map_id] = {"blocks": len(want_blocks), "tilesets": len(tilesets), "codes": codes}
+        stats[map_id] = {"blocks": len(want_blocks), "tilesets": len(tilesets), "codes": codes,
+                         "missing_tilesets": sorted(declared_missing), "missing_atlas_uses": sum(missing_uses.values())}
     return problems, stats
 
 

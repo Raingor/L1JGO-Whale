@@ -451,11 +451,11 @@ func TestUpToVersionRollbackDropsFallbackBindings(t *testing.T) {
 		t.Fatalf("LoadMapBindings(出貨檔) error = %v", err)
 	}
 	full := table.Count()
-	if full < 90 {
-		t.Fatalf("出貨綁定應含 2005 基準 + 3 筆 v2 fallback + 3 筆 v3 皮皮原生地形 + 17 筆 v4 batch1 + 13 筆 v5 batch2 + 39 筆 v6 batch3 + 8 筆 v7 batch4 + 6 筆 v8 batch5，實際 %d 筆", full)
+	if full != 91 {
+		t.Fatalf("出貨綁定應含 2005 基準 + 3 筆 v2 fallback + 3 筆 v3 皮皮原生地形 + 17 筆 v4 batch1 + 13 筆 v5 batch2 + 39 筆 v6 batch3 + 8 筆 v7 batch4 + 6 筆 v8 batch5 + 1 筆 v9 map 4，實際 %d 筆", full)
 	}
-	if table.ActiveCount() != 87 {
-		t.Fatalf("實際生效的綁定應為 87 筆（2005 + 53/63/72 最高版 + 17 張 batch1 + 13 張 batch2 + 39 張 batch3 + 8 張 batch4 + 6 張 batch5），得到 %d", table.ActiveCount())
+	if table.ActiveCount() != 88 {
+		t.Fatalf("實際生效的綁定應為 88 筆（2005 + 53/63/72 最高版 + 17 張 batch1 + 13 張 batch2 + 39 張 batch3 + 8 張 batch4 + 6 張 batch5 + map 4），得到 %d", table.ActiveCount())
 	}
 	rolled := table.UpToVersion(1)
 	if rolled.ByInternalMap(2005) == nil {
@@ -569,8 +569,22 @@ func TestUpToVersionRollbackDropsFallbackBindings(t *testing.T) {
 			t.Fatalf("UpToVersion(7) 後 batch5 map %d 仍被綁定（binding_version=%d），應只剩 80 圖", id, b.BindingVersion)
 		}
 	}
-	if got := table.UpToVersion(8); got.Count() != full || got.ActiveCount() != table.ActiveCount() {
-		t.Fatalf("UpToVersion(8) 應等於完整表（%d/%d），得到 %d/%d",
+	// v8 切片：回到 batch6 上線前的狀態（90 筆 / 87 筆生效 = 86 張公開圖 + 2005 基準），map 4 沒有 v9。
+	if got := table.UpToVersion(8); got.Count() != 90 || got.ActiveCount() != 87 {
+		t.Fatalf("UpToVersion(8) 應剩 90 筆綁定 / 87 筆生效（86 圖 + 2005，不含 map 4 v9），得到 %d/%d",
+			got.Count(), got.ActiveCount())
+	}
+	v8 := table.UpToVersion(8)
+	for _, id := range []int16{304, 25, 26, 27, 303, 450} {
+		if b := v8.ByInternalMap(id); b == nil || b.BindingVersion != 8 {
+			t.Fatalf("UpToVersion(8) 的 batch5 map %d 應為 v8 綁定，實際 %+v", id, b)
+		}
+	}
+	if b := v8.ByInternalMap(4); b != nil {
+		t.Fatalf("UpToVersion(8) 後 map 4 不得有綁定（得到 %s v%d）", b.BindingID, b.BindingVersion)
+	}
+	if got := table.UpToVersion(9); got.Count() != full || got.ActiveCount() != table.ActiveCount() {
+		t.Fatalf("UpToVersion(9) 應等於完整表（%d/%d），得到 %d/%d",
 			full, table.ActiveCount(), got.Count(), got.ActiveCount())
 	}
 }
@@ -609,8 +623,8 @@ func TestShippedFallbackBindingsCoverPilotMaps(t *testing.T) {
 	if err != nil {
 		t.Fatalf("LoadMapBindings(出貨檔) error = %v", err)
 	}
-	if full.MappingVersion != 8 {
-		t.Fatalf("mapping_version = %d，應為 8（v8 = 加上 batch5 6 張）", full.MappingVersion)
+	if full.MappingVersion != 9 {
+		t.Fatalf("mapping_version = %d，應為 9（v9 = 加上 batch6 map 4）", full.MappingVersion)
 	}
 	table := full.UpToVersion(2)
 	maps, err := LoadMapData(filepath.Join(yamlDir, "map_list.yaml"), filepath.Join("..", "..", "map"))
@@ -1449,8 +1463,8 @@ func TestShippedPipiTerrainBindingsCoverBatch4Maps(t *testing.T) {
 			}
 		}
 	}
-	if b := table.ByInternalMap(4); b != nil {
-		t.Fatalf("map 4（602 blocks，另批）不得有綁定（得到 %s v%d）", b.BindingID, b.BindingVersion)
+	if b := table.ByInternalMap(4); b != nil && b.BindingVersion == 7 {
+		t.Fatalf("map 4 不得有 v7 綁定（得到 %s）", b.BindingID)
 	}
 	// batch4 綁定不得有 spawn_not_passable / spawn_outside_terrain。
 	for _, p := range table.Validate(maps) {
@@ -1809,16 +1823,15 @@ func TestShippedPipiTerrainBindingsCoverBatch5Maps(t *testing.T) {
 			}
 		}
 	}
-	// 出貨面：86 張 pilot_import_candidate（3 v3 + 17 v4 + 13 v5 + 39 v6 + 8 v7 + 6 v8），
-	// 只剩 map 4（亞丁大陸 602 blocks，atlas 1703 來源空檔）沒有綁定。
+	// 出貨面：87 張 pilot_import_candidate（3 v3 + 17 v4 + 13 v5 + 39 v6 + 8 v7 + 6 v8 + map 4 v9）。
 	covered := map[int16]int{}
 	for _, b := range table.Bindings {
 		if b.Status == BindingStatusPilotImportCandidate && b.SourceKind == BindingSourcePipiNativeTerrain {
 			covered[b.InternalMapID] = b.BindingVersion
 		}
 	}
-	if len(covered) != 86 {
-		t.Fatalf("pilot_import_candidate 圖數 = %d，應為 86", len(covered))
+	if len(covered) != 87 {
+		t.Fatalf("pilot_import_candidate 圖數 = %d，應為 87", len(covered))
 	}
 	byVersion := map[int]int{}
 	for _, b := range table.Bindings {
@@ -1827,11 +1840,11 @@ func TestShippedPipiTerrainBindingsCoverBatch5Maps(t *testing.T) {
 		}
 	}
 	if byVersion[3] != 3 || byVersion[4] != 17 || byVersion[5] != 13 || byVersion[6] != 39 ||
-		byVersion[7] != 8 || byVersion[8] != 6 {
-		t.Fatalf("各版本 pilot_import_candidate 筆數不符（應 3/17/13/39/8/6）：%v", byVersion)
+		byVersion[7] != 8 || byVersion[8] != 6 || byVersion[9] != 1 {
+		t.Fatalf("各版本 pilot_import_candidate 筆數不符（應 3/17/13/39/8/6/1）：%v", byVersion)
 	}
-	if b := table.ByInternalMap(4); b != nil {
-		t.Fatalf("map 4（素材缺口）不得有綁定（得到 %s v%d）", b.BindingID, b.BindingVersion)
+	if b := table.ByInternalMap(4); b == nil || b.BindingVersion != 9 {
+		t.Fatalf("map 4 應由 v9 綁定生效（得到 %+v）", b)
 	}
 	for _, b := range table.Bindings {
 		if b.InternalMapID == 4 && b.BindingVersion == 8 {
@@ -2162,6 +2175,220 @@ bindings:
 		body = strings.Replace(body, "      grid_cells: [64, 64]", "      grid_cells: [128, 128]", 1)
 		if problems := load(t, body).Validate(narrow); len(problems) != 0 {
 			t.Fatalf("covers 政策 + 差異區全不可走應無問題，得到 %v", problems)
+		}
+	})
+}
+
+// 出貨的 batch6 map 4（Mainland Aden / Whale [新版] 亞丁大陸，602 blocks）：mapping_version 9。
+//
+// 本機研究素材：87 圖 / 1,621 blocks / 2,865 webp（1,918 + 947 唯一新檔；927 重用；5 重疊）。
+// Atlas 1703 來源端為空檔（A batch4f：HTTP 200 / 0 bytes），只明確宣告在 missing_tilesets，
+// 不偽造、不當成已載入；missing_atlas_uses=256（objects 256 codes 435968–436223；floor/decor 0）。
+func TestShippedPipiTerrainBindingsCoverBatch6Map4(t *testing.T) {
+	yamlDir := filepath.Join("..", "..", "data", "yaml")
+	table, err := LoadMapBindings(filepath.Join(yamlDir, "map_bindings.yaml"))
+	if err != nil {
+		t.Fatalf("LoadMapBindings(出貨檔) error = %v", err)
+	}
+	maps, err := LoadMapData(filepath.Join(yamlDir, "map_list.yaml"), filepath.Join("..", "..", "map"))
+	if err != nil {
+		t.Fatalf("LoadMapData(真實地圖) error = %v", err)
+	}
+	b := table.ByInternalMap(4)
+	if b == nil {
+		t.Fatalf("出貨綁定缺少 map 4（Mainland Aden）")
+	}
+	if b.BindingVersion != 9 || b.BindingID != "b-4-pipi-terrain-0009" {
+		t.Fatalf("map 4 綁定 = %s v%d，應為 b-4-pipi-terrain-0009 v9", b.BindingID, b.BindingVersion)
+	}
+	if b.Status != BindingStatusPilotImportCandidate || b.SourceKind != BindingSourcePipiNativeTerrain {
+		t.Fatalf("map 4 status/source_kind = %s/%s", b.Status, b.SourceKind)
+	}
+	if b.PipiMapID != "4" || b.SourceImage != nil {
+		t.Fatalf("map 4 pipi_map_id/source_image = %q/%v", b.PipiMapID, b.SourceImage)
+	}
+	if b.CameraClamp != BindingCameraMapBounds || b.WalkMaskSource != WalkMaskWhaleTiles ||
+		b.PortalsSource != PortalsSourceWhaleFallback || b.NpcPosSource != NpcPosSourceWhaleSpawnList {
+		t.Fatalf("map 4 權威欄位不符：camera=%q walk=%q portals=%q npc=%q",
+			b.CameraClamp, b.WalkMaskSource, b.PortalsSource, b.NpcPosSource)
+	}
+	if b.RollbackRef != RollbackWhaleNativeTiles {
+		t.Fatalf("map 4 rollback_ref = %q，應為 %s", b.RollbackRef, RollbackWhaleNativeTiles)
+	}
+	// bounds 1856x1536，等於 Whale map_list bounds（equal_to_map_bounds）。
+	if b.Bounds != (BindingBounds{X0: 32448, X1: 34303, Y0: 32064, Y1: 33599}) {
+		t.Fatalf("map 4 bounds = %+v", b.Bounds)
+	}
+	info := maps.GetInfo(4)
+	if info == nil || info.StartX != 32448 || info.EndX != 34303 || info.StartY != 32064 || info.EndY != 33599 {
+		t.Fatalf("map 4 map_list bounds 不符：%+v", info)
+	}
+	if b.Bounds.X1-b.Bounds.X0+1 != 1856 || b.Bounds.Y1-b.Bounds.Y0+1 != 1536 {
+		t.Fatalf("map 4 bounds 尺寸應為 1856x1536")
+	}
+	terr := b.PipiTerrain
+	if terr == nil {
+		t.Fatalf("map 4 缺 pipi_terrain")
+	}
+	if b.BoundsPolicy() != PipiBoundsEqual || terr.BoundsPolicy != PipiBoundsEqual || terr.RenderBounds != nil {
+		t.Fatalf("map 4 bounds_policy = %q/%q render=%v，應為 equal_to_map_bounds 且不另宣告 render_bounds",
+			b.BoundsPolicy(), terr.BoundsPolicy, terr.RenderBounds)
+	}
+	if len(terr.GridCells) != 2 || terr.GridCells[0] != 1856 || terr.GridCells[1] != 1536 {
+		t.Fatalf("map 4 grid_cells = %v，應為 [1856 1536]", terr.GridCells)
+	}
+	if len(terr.Blocks) != 602 {
+		t.Fatalf("map 4 blocks = %d，應為 602", len(terr.Blocks))
+	}
+	if terr.TilesetCount != 1880 {
+		t.Fatalf("map 4 tileset_count = %d，應為 1880（927 既有 + 952 取得 + 1 缺）", terr.TilesetCount)
+	}
+	if terr.Projection != PipiTerrainProjectionIsometric || terr.TileSize != 24 ||
+		terr.CellW != 48 || terr.CellH != 24 || terr.BlockCells != 64 {
+		t.Fatalf("map 4 投影常數不符：%+v", terr)
+	}
+	if terr.AssetBase != "research/pipi-native-terrain-v341/" || terr.Revision != "3.4.341" ||
+		terr.License != PipiTerrainLicenseResearchOnly {
+		t.Fatalf("map 4 asset_base/revision/license = %q/%q/%q", terr.AssetBase, terr.Revision, terr.License)
+	}
+	// 缺 atlas 1703：明確宣告 + partial_missing_atlas + uses 256。
+	if len(terr.MissingTilesets) != 1 || terr.MissingTilesets[0] != 1703 {
+		t.Fatalf("map 4 missing_tilesets = %v，應為 [1703]", terr.MissingTilesets)
+	}
+	if terr.AtlasIntegrity != PipiAtlasIntegrityPartialMissing || terr.MissingAtlasUses != 256 {
+		t.Fatalf("map 4 atlas_integrity/missing_atlas_uses = %q/%d，應為 partial_missing_atlas/256",
+			terr.AtlasIntegrity, terr.MissingAtlasUses)
+	}
+	if terr.EdgesCheck != PipiEdgesIdenticalExceptCheck {
+		t.Fatalf("map 4 edges_check = %q，應為 identical_except_check", terr.EdgesCheck)
+	}
+	if terr.Zone != "銀騎士村" || terr.ZoneSpawn.X != 33083 || terr.ZoneSpawn.Y != 33387 {
+		t.Fatalf("map 4 zone/zone_spawn = %q %d,%d", terr.Zone, terr.ZoneSpawn.X, terr.ZoneSpawn.Y)
+	}
+	if b.Spawn.X != 33083 || b.Spawn.Y != 33387 {
+		t.Fatalf("map 4 runtime spawn = %d,%d，應為 33083,33387（zone_spawn 雙邊可通行）", b.Spawn.X, b.Spawn.Y)
+	}
+	if !maps.IsPassablePoint(4, b.Spawn.X, b.Spawn.Y) || !b.HasTerrainBlock(b.Spawn.X, b.Spawn.Y) {
+		t.Fatalf("map 4 spawn 33083,33387 必須在 Whale 可通行且在 pipi block 內")
+	}
+	if len(b.Portals) != 66 {
+		t.Fatalf("map 4 綁定 portal 數 = %d，應為 66（67 筆 Whale portal_list，1 筆 dst 超出 map 83 bounds → CHECK 未列）", len(b.Portals))
+	}
+	for _, want := range []string{"missing_tilesets=[1703]", "missing_atlas_uses=256", "127,222", "4.46%",
+		"zone_source=pipi_manifest_zones", "zone_spawn_source=pipi_manifest_zones", "portal CHECK: 1 筆"} {
+		if !strings.Contains(b.Evidence, want) {
+			t.Fatalf("map 4 evidence 應明記 %q", want)
+		}
+	}
+	// 87 張公開圖（pilot_import_candidate）+ 1,621 blocks。
+	pilots := 0
+	blocks := 0
+	for _, x := range table.Bindings {
+		if x.Status == BindingStatusPilotImportCandidate && x.SourceKind == BindingSourcePipiNativeTerrain &&
+			x.BindingVersion == table.ByInternalMap(x.InternalMapID).BindingVersion {
+			pilots++
+			blocks += len(x.PipiTerrain.Blocks)
+		}
+	}
+	if pilots != 87 {
+		t.Fatalf("生效 pilot_import_candidate 圖數 = %d，應為 87", pilots)
+	}
+	if blocks != 1621 {
+		t.Fatalf("87 圖 blocks 合計 = %d，應為 1,621", blocks)
+	}
+	for _, p := range table.Validate(maps) {
+		switch p.Code {
+		case "spawn_not_passable", "bounds_mismatch", "spawn_outside_terrain",
+			"spawn_outside_pipi_render", "portal_src_outside_pipi_render", "portal_dst_out_of_bounds",
+			"invalid_pipi_atlas_integrity", "invalid_pipi_missing_atlas_uses":
+			t.Fatalf("map 4 驗証失敗：%s", p.String())
+		}
+	}
+}
+
+// 缺 atlas 宣告 fail-closed：只有明確宣告 missing_tilesets + partial_missing_atlas + uses>0 才放行；
+// 未宣告卻標 partial、缺 uses、重複/非正數 id 一律 error。
+func TestValidatePipiMissingAtlasRules(t *testing.T) {
+	maps := pilotMapTable(t)
+	base := func(terrainExtra string) string {
+		return `mapping_version: 9
+bindings:
+  - binding_id: b-902-missing
+    binding_version: 9
+    status: pilot_import_candidate
+    source_kind: pipi_public_native_terrain_v341
+    pipi_map_id: '902'
+    internal_map_id: 902
+    grid: {tile_px: 24, pixel_origin_x: 0, pixel_origin_y: 0, origin_world_x: 896, origin_world_y: 4096}
+    pipi_terrain:
+      asset_base: research/pipi-native-terrain-v341/
+      revision: '3.4.341'
+      projection: isometric
+      tile_size: 24
+      cell_w: 48
+      cell_h: 24
+      block_cells: 64
+      grid_cells: [64, 64]
+      blocks: [[14, 64]]
+      tileset_count: 2
+      edges_check: identical
+      zone: 測試區
+      zone_spawn: {x: 900, y: 4100}
+      license: research_only_no_commercial_no_git
+` + terrainExtra + `    bounds: {x0: 896, x1: 959, y0: 4096, y1: 4159}
+    bounds_verified: true
+    camera_clamp: map_bounds
+    walk_mask_source: whale_tiles
+    portals_source: whale_local_fallback
+    npc_pos_source: whale_spawn_list
+    spawn: {x: 900, y: 4100, heading: 0}
+    portals: []
+    persistence_impact: none
+    rollback_ref: whale_native_tiles
+    evidence: test
+`
+	}
+	load := func(t *testing.T, body string) *MapBindingTable {
+		t.Helper()
+		table, err := LoadMapBindings(writeTempFile(t, t.TempDir(), "map_bindings.yaml", body))
+		if err != nil {
+			t.Fatalf("LoadMapBindings() error = %v", err)
+		}
+		return table
+	}
+	t.Run("declared missing atlas passes", func(t *testing.T) {
+		body := base("      missing_tilesets: [1]\n      atlas_integrity: partial_missing_atlas\n      missing_atlas_uses: 256\n")
+		if problems := load(t, body).Validate(maps); len(problems) != 0 {
+			t.Fatalf("明確宣告缺 atlas 應通過，得到 %v", problems)
+		}
+	})
+	t.Run("missing tilesets without integrity is rejected", func(t *testing.T) {
+		body := base("      missing_tilesets: [1]\n      missing_atlas_uses: 256\n")
+		if problems := load(t, body).Validate(maps); !hasCode(problems, "invalid_pipi_atlas_integrity") {
+			t.Fatalf("有 missing_tilesets 但沒有 partial_missing_atlas 應回報 invalid_pipi_atlas_integrity：%v", problems)
+		}
+	})
+	t.Run("missing tilesets without uses is rejected", func(t *testing.T) {
+		body := base("      missing_tilesets: [1]\n      atlas_integrity: partial_missing_atlas\n")
+		if problems := load(t, body).Validate(maps); !hasCode(problems, "invalid_pipi_missing_atlas_uses") {
+			t.Fatalf("有 missing_tilesets 但 missing_atlas_uses=0 應回報 invalid_pipi_missing_atlas_uses：%v", problems)
+		}
+	})
+	t.Run("duplicate and non-positive missing tileset ids are rejected", func(t *testing.T) {
+		body := base("      missing_tilesets: [1, 1, 0]\n      atlas_integrity: partial_missing_atlas\n      missing_atlas_uses: 1\n")
+		problems := load(t, body).Validate(maps)
+		if !hasCode(problems, "duplicate_pipi_missing_tileset") || !hasCode(problems, "invalid_pipi_missing_tileset") {
+			t.Fatalf("重複/非正數 missing_tilesets 應被擋：%v", problems)
+		}
+	})
+	t.Run("undeclared integrity or uses without missing_tilesets is rejected", func(t *testing.T) {
+		body := base("      atlas_integrity: partial_missing_atlas\n")
+		if problems := load(t, body).Validate(maps); !hasCode(problems, "invalid_pipi_atlas_integrity") {
+			t.Fatalf("未宣告 missing_tilesets 卻標 partial 應回報 invalid_pipi_atlas_integrity：%v", problems)
+		}
+		body = base("      missing_atlas_uses: 5\n")
+		if problems := load(t, body).Validate(maps); !hasCode(problems, "invalid_pipi_missing_atlas_uses") {
+			t.Fatalf("未宣告 missing_tilesets 卻有 missing_atlas_uses 應回報 invalid_pipi_missing_atlas_uses：%v", problems)
 		}
 	})
 }
