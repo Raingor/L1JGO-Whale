@@ -22,10 +22,11 @@ func TestCommissionCreateStatsValidation(t *testing.T) {
 	dark := tc{"dark-elf-rejected", 4, 22, 15, 8, 10, 9, 11, 12, 15, 8, 10, 9, 11, 10, false}
 	dragon := tc{"dragonknight-rejected", 5, 19, 11, 14, 12, 8, 11, 13, 11, 14, 12, 8, 11, 6, false}
 	illusion := tc{"illusionist-rejected", 6, 21, 10, 12, 12, 8, 12, 11, 10, 12, 12, 8, 12, 10, false}
-	sumBad := tc{"sum-not-75", 3, 8, 7, 12, 12, 8, 27, 8, 7, 12, 12, 8, 12, 16, false}
-	belowBase := tc{"below-base", 3, 7, 7, 12, 12, 8, 29, 8, 7, 12, 12, 8, 12, 16, false}
-	overBonusCap := tc{"over-cap20-even-if-bonus", 3, 8, 7, 12, 12, 8, 28, 8, 7, 12, 12, 8, 12, 16, false}
-	all := []tc{royal, mageOK, mage28, mage21, knightOK, elfOK, dark, dragon, illusion, sumBad, belowBase, overBonusCap}
+	sumBad := tc{"sum-not-75-isolated-int19", 3, 16, 7, 12, 12, 8, 19, 8, 7, 12, 12, 8, 12, 16, false}
+	belowBase := tc{"below-base-isolated-str7", 3, 7, 16, 12, 12, 8, 20, 8, 7, 12, 12, 8, 12, 16, false}
+	overBonusCap := tc{"over-cap20-isolated-int21", 3, 15, 7, 12, 12, 8, 21, 8, 7, 12, 12, 8, 12, 16, false}
+	overBonusCap28 := tc{"over-cap20-int28-dup", 3, 8, 7, 12, 12, 8, 28, 8, 7, 12, 12, 8, 12, 16, false}
+	all := []tc{royal, mageOK, mage28, mage21, knightOK, elfOK, dark, dragon, illusion, sumBad, belowBase, overBonusCap, overBonusCap28}
 	for _, c := range all {
 		got := validCreateStats(c.cls, c.str, c.dex, c.con, c.wis, c.cha, c.intel, c.baseStr, c.baseDex, c.baseCon, c.baseWis, c.baseCha, c.baseInt, c.bonus)
 		if got != c.want {
