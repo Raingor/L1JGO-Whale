@@ -24,6 +24,35 @@ const (
 	startMapID int16 = 2005
 )
 
+// classicCreateStatCap mirrors the Classic character-creation single-stat cap (20).
+const classicCreateStatCap int16 = 20
+
+// validCreateStats validates the first-release classic four-class creation payload.
+// Only classes 0..3 (royal/knight/elf/mage) may be created; old characters of other
+// classes stay readable/playable. Each stat must be >= base and <= min(base+bonus, 20),
+// and the total must be 75 (same total as Classic).
+func validCreateStats(classType, str, dex, con, wis, cha, intel, baseStr, baseDex, baseCon, baseWis, baseCha, baseInt, bonus int16) bool {
+	if classType < 0 || classType > 3 {
+		return false
+	}
+	capFor := func(base int16) int16 {
+		ub := base + bonus
+		if ub > classicCreateStatCap {
+			ub = classicCreateStatCap
+		}
+		return ub
+	}
+	if str < baseStr || str > capFor(baseStr) ||
+		dex < baseDex || dex > capFor(baseDex) ||
+		con < baseCon || con > capFor(baseCon) ||
+		wis < baseWis || wis > capFor(baseWis) ||
+		cha < baseCha || cha > capFor(baseCha) ||
+		intel < baseInt || intel > capFor(baseInt) {
+		return false
+	}
+	return str+dex+con+wis+cha+intel == 75
+}
+
 // HandleCreateChar processes C_CreateChar (opcode 84).
 // Class stat tables and initial HP/MP formulas are in Lua (scripts/character/creation.lua).
 func HandleCreateChar(sess *net.Session, r *packet.Reader, deps *Deps) {
@@ -43,8 +72,8 @@ func HandleCreateChar(sess *net.Session, r *packet.Reader, deps *Deps) {
 		return
 	}
 
-	// Validate class type
-	if classType < 0 || classType > 6 {
+	// Validate class type: first release only classic four classes (0..3)
+	if classType < 0 || classType > 3 {
 		sendCharCreateStatus(sess, charCreateWrongAmount)
 		return
 	}
@@ -71,18 +100,8 @@ func HandleCreateChar(sess *net.Session, r *packet.Reader, deps *Deps) {
 	baseCha := int16(classData.BaseCHA)
 	baseInt := int16(classData.BaseINT)
 
-	if str < baseStr || str > baseStr+bonus ||
-		dex < baseDex || dex > baseDex+bonus ||
-		con < baseCon || con > baseCon+bonus ||
-		wis < baseWis || wis > baseWis+bonus ||
-		cha < baseCha || cha > baseCha+bonus ||
-		intel < baseInt || intel > baseInt+bonus {
-		sendCharCreateStatus(sess, charCreateWrongAmount)
-		return
-	}
-
-	// Validate total stats == 75
-	if str+dex+con+wis+cha+intel != 75 {
+	// Validate stats against classic caps and total 75 (shared helper for tests).
+	if !validCreateStats(classType, str, dex, con, wis, cha, intel, baseStr, baseDex, baseCon, baseWis, baseCha, baseInt, bonus) {
 		sendCharCreateStatus(sess, charCreateWrongAmount)
 		return
 	}
