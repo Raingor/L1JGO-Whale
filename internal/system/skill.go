@@ -188,6 +188,51 @@ func (s *SkillSystem) sendCastFail(sess *net.Session) {
 	handler.SendServerMessage(sess, skillMsgCastFail)
 }
 
+// precheckAttackSkillTargetForConsume mirrors the target checks at the top of executeAttackSkill /
+// executeAttackSkillOnPlayer so invalid range/LOS/target casts can fail BEFORE MP/HP/material/cooldown
+// are consumed (Pipi regression H04/H09: failed casts must not consume resources).
+func (s *SkillSystem) precheckAttackSkillTargetForConsume(sess *net.Session, player *world.PlayerInfo, skill *data.SkillInfo, targetID int32) bool {
+	ws := s.deps.World
+	if ws == nil || player == nil || skill == nil {
+		return false
+	}
+	maxRange := int32(skill.Ranged)
+	if skill.SkillID == 132 {
+		maxRange = 10
+	} else if maxRange <= 0 {
+		maxRange = 2
+	}
+	npc := ws.GetNpc(targetID)
+	if npc == nil || npc.Dead {
+		target := ws.GetByCharID(targetID)
+		if target == nil || target.Dead || target.MapID != player.MapID || target.ShowID != player.ShowID {
+			return false
+		}
+		if chebyshevDist(player.X, player.Y, target.X, target.Y) > maxRange+2 {
+			return false
+		}
+		if !s.canSkillReachTarget(player, skill, target.MapID, target.X, target.Y) {
+			s.sendCastFail(sess)
+			return false
+		}
+		return true
+	}
+	if npc.MapID != player.MapID || npc.ShowID != player.ShowID {
+		return false
+	}
+	if npcBlocksSkillTargetLikeJava(npc, skill.SkillID) {
+		return false
+	}
+	if chebyshevDist(player.X, player.Y, npc.X, npc.Y) > maxRange+2 {
+		return false
+	}
+	if !s.canSkillReachTarget(player, skill, npc.MapID, npc.X, npc.Y) {
+		s.sendCastFail(sess)
+		return false
+	}
+	return true
+}
+
 // Phase 回傳系統執行階段。
 func (s *SkillSystem) Phase() coresys.Phase { return coresys.PhaseUpdate }
 
@@ -564,6 +609,13 @@ func (s *SkillSystem) processSkill(req handler.SkillRequest) {
 	if skillID == 155 && !fireBlessWeaponAllowed(player, s.deps.Items) {
 		handler.SendServerMessage(sess, 3435)
 		return
+	}
+
+	// --- H04/H09 前置目標檢查：目標無效/超距/LOS 失敗時不消耗 MP/HP/材料/冷卻 ---
+	if skill.Target == "attack" && !isGroundTargetSkill(skillID) && skillID != skillFinalBurn {
+		if !s.precheckAttackSkillTargetForConsume(sess, player, skill, targetID) {
+			return
+		}
 	}
 
 	// --- 消耗資源（MP、HP、材料）---
