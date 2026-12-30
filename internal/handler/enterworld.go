@@ -481,9 +481,9 @@ func loadMapTimesFromDB(player *world.PlayerInfo, deps *Deps) {
 	}
 }
 
-// SendMapID 匯出 sendMapID — 供 system 套件發送地圖切換封包。
+// SendMapID 匯出 sendMapID — 供 system 套件發送地圖切換封包（不帶 deps：不回報綁定）。
 func SendMapID(sess *net.Session, mapID uint16, underwater bool) {
-	sendMapID(sess, mapID, underwater)
+	sendMapID(sess, mapID, underwater, nil)
 }
 
 // sendMapIDForPlayer 從 MapData 查詢 underwater 設定後發送 S_MapID。
@@ -498,7 +498,11 @@ func sendMapIDForPlayer(sess *net.Session, player *world.PlayerInfo, mapID int16
 	if player != nil && player.WaterOff {
 		underwater = false
 	}
-	sendMapID(sess, uint16(mapID), underwater)
+	var binding *data.MapBinding
+	if deps != nil && deps.MapBindings != nil {
+		binding = deps.MapBindings.ByInternalMap(mapID)
+	}
+	sendMapID(sess, uint16(mapID), underwater, binding)
 }
 
 // SendMapIDForPlayer 匯出版 — 供 system 套件呼叫。
@@ -506,7 +510,7 @@ func SendMapIDForPlayer(sess *net.Session, player *world.PlayerInfo, mapID int16
 	sendMapIDForPlayer(sess, player, mapID, deps)
 }
 
-func sendMapID(sess *net.Session, mapID uint16, underwater bool) {
+func sendMapID(sess *net.Session, mapID uint16, underwater bool, binding *data.MapBinding) {
 	w := packet.NewWriterWithOpcode(packet.S_OPCODE_WORLD)
 	w.WriteH(mapID)
 	if underwater {
@@ -517,7 +521,33 @@ func sendMapID(sess *net.Session, mapID uint16, underwater bool) {
 	w.WriteD(0)
 	w.WriteD(0)
 	w.WriteD(0)
+	writeMapBindingTail(w, binding)
 	sess.Send(w.Bytes())
+}
+
+// writeMapBindingTail 在 S_MapID 尾端附加「伺服器實際生效」的綁定描述（append-only）：
+//
+//	binding_version(C；0 = 這張圖在目前版本切片下沒有任何生效綁定)
+//	+ binding_id(S) + source_kind(S) + pipi_map_id(S)
+//
+// 只多做「回報」：既有欄位（mapId/underwater/3 個未用 int）語意與順序不變，
+// 綁定規則/門檻也沒放寬；舊 client 與舊 bridge 只讀前面的欄位，尾端對它們是未知欄位。
+func writeMapBindingTail(w *packet.Writer, binding *data.MapBinding) {
+	if binding == nil || binding.BindingVersion <= 0 {
+		w.WriteC(0)
+		w.WriteS("")
+		w.WriteS("")
+		w.WriteS("")
+		return
+	}
+	v := binding.BindingVersion
+	if v > 255 {
+		v = 255
+	}
+	w.WriteC(byte(v))
+	w.WriteS(binding.BindingID)
+	w.WriteS(binding.SourceKind)
+	w.WriteS(binding.PipiMapID)
 }
 
 // sendOwnCharPack sends S_PUT_OBJECT (opcode 87) for the player's own character.

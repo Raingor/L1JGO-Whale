@@ -833,6 +833,10 @@ type Deps struct {
 	Castle           CastleManager                        // 城堡管理邏輯（filled after CastleSystem is created）
 	War              WarManager                           // 戰爭管理邏輯（filled after WarSystem is created）
 	Dialogs          *dialog.Manager                      // 動態 HTML 對話註冊表（YAML+HTM 載入）
+
+	// MapBindings 是「版本切片後」實際生效的版本化地圖綁定表（L1JGO_MAP_BINDING_VERSION 已套用）。
+	// 只在 S_MapID 尾端向 client 回報這張圖的綁定（呈現用），不影響碰撞/移動/傳送/存檔。
+	MapBindings *data.MapBindingTable
 }
 
 // RegisterAll registers all packet handlers into the registry.

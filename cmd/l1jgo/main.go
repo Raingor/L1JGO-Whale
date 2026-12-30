@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"os/signal"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -195,6 +196,33 @@ func run() error {
 		return fmt.Errorf("load map data: %w", err)
 	}
 	printStat("地圖資料", mapDataTable.Count())
+
+	// 版本化地圖綁定（來源皮皮 ↔ Whale 內部地圖）：只做對 Whale 自己地圖資料的交叉驗証，
+	// 問題不阻止啟動，逐條記 log；缺檔（尚未建立綁定）視為空表。
+	mapBindingTable, err := data.LoadMapBindings("data/yaml/map_bindings.yaml")
+	if err != nil {
+		return fmt.Errorf("load map bindings: %w", err)
+	}
+	// 按版本回退：L1JGO_MAP_BINDING_VERSION=2 回到 v2 Classic fallback 呈現、=1 只剩 2005 基準，
+	// 也就是整批關掉皮皮原生地形試點（碰撞/移動本來就不靠綁定）。
+	if raw := os.Getenv("L1JGO_MAP_BINDING_VERSION"); raw != "" {
+		v, convErr := strconv.Atoi(raw)
+		if convErr != nil {
+			return fmt.Errorf("L1JGO_MAP_BINDING_VERSION: %w", convErr)
+		}
+		mapBindingTable = mapBindingTable.UpToVersion(v)
+		log.Info("地圖綁定版本上限",
+			zap.Int("binding_version_max", v),
+			zap.Int("bindings", mapBindingTable.Count()),
+			zap.Int("active", mapBindingTable.ActiveCount()))
+	}
+	printStat("地圖綁定", mapBindingTable.ActiveCount())
+	for _, p := range mapBindingTable.Validate(mapDataTable) {
+		log.Warn("地圖綁定待處理",
+			zap.String("binding", p.BindingID),
+			zap.String("code", p.Code),
+			zap.String("detail", p.Detail))
+	}
 
 	sprTable, err := data.LoadSprTable("data/yaml/spr_action.yaml")
 	if err != nil {
@@ -519,6 +547,7 @@ func run() error {
 		Npcs:             npcTable,
 		MobSkills:        mobSkillTable,
 		MapData:          mapDataTable,
+		MapBindings:      mapBindingTable,
 		Polys:            polymorphTable,
 		ArmorSets:        armorSetTable,
 		ItemPowers:       itemPowerTable,

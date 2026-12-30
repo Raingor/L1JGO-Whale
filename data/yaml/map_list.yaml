@@ -4698,8 +4698,8 @@ maps:
       name: 沉默洞穴
       start_x: 32576
       end_x: 32959
-      start_y: 32704
-      end_y: 33023
+      start_y: 32768   # 原 32704：map/304.txt 只有 256 列（384x256），LoadMapData 把列 0 錨在 start_y；
+      end_y: 33023     # 32704 會讓走位資料整體上移 64 格 → 對齊 tile 檔（同 pipi-map-b 2026-12-26 修正）。
       monster_amount: 1
       drop_rate: 1
       underwater: false

@@ -19,9 +19,11 @@ const (
 )
 
 const (
-	startX     int32 = 32689
-	startY     int32 = 32842
-	startMapID int16 = 2005
+	// 新角色起始地圖改為 Pipi 登入起始圖：說話之島（Whale 內部 map 0；Pipi zone_spawn 32580,32932，
+	// 與 map_bindings.yaml b-0-pipi-terrain-0007 的 spawn 及 Whale map/0.txt 可通行格一致）。
+	startX     int32 = 32580
+	startY     int32 = 32932
+	startMapID int16 = 0
 )
 
 // classicCreateStatCap mirrors the Classic character-creation single-stat cap (20).
