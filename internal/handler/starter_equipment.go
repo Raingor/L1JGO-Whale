@@ -23,10 +23,23 @@ import (
 const (
 	starterArmorEnchant  int16 = 4
 	starterWeaponEnchant int16 = 6
-	starterAdenaCount    int32 = 20000
-	starterItemCount     int32 = 1
-	starterItemBless     int16 = 1
+	// starterDefaultAdenaCount 是未設定或設定值 <= 0 時的唯一預設（正式預設 20,000）。
+	// 12/31 測試 profile 透過 Config.Character.StarterAdenaCount 設為 1,000,000,000，
+	// 不改變本常數與正式預設。
+	starterDefaultAdenaCount int32 = 20000
+	starterItemCount         int32 = 1
+	starterItemBless         int16 = 1
 )
+
+// resolveStarterAdenaCount 決定本次建角要寫入的金幣數量：
+//   - configured > 0：使用設定值（測試 profile 1,000,000,000；int32 上限 2,147,483,647）
+//   - configured <= 0：退回 starterDefaultAdenaCount（20,000），避免 0 金幣或負值入庫
+func resolveStarterAdenaCount(configured int32) int32 {
+	if configured <= 0 {
+		return starterDefaultAdenaCount
+	}
+	return configured
+}
 
 // starterArmorIDs 是 Classic 3.80C 象牙塔防具七件（依 world.EquipSlot 自動裝備，
 // 但 T 恤與盔甲分層互斥、雙手武器時盾牌不同時裝備，見下）。
@@ -55,7 +68,7 @@ var starterWeaponIDByClass = map[int16]int32{
 
 // buildStarterEquipmentRows 回傳新角色的一次性新手裝備（含啟動金幣）。
 // 任何資料缺漏/職業不可裝備都會 fail closed（回傳錯誤，讓建角整個失敗而不會寫入半套）。
-func buildStarterEquipmentRows(classType int16, items *data.ItemTable) ([]persist.NewItemRow, error) {
+func buildStarterEquipmentRows(classType int16, items *data.ItemTable, adenaCount int32) ([]persist.NewItemRow, error) {
 	if items == nil {
 		return nil, fmt.Errorf("starter equipment: item table unavailable")
 	}
@@ -104,12 +117,17 @@ func buildStarterEquipmentRows(classType int16, items *data.ItemTable) ([]persis
 
 	// 保留原本第一次登入時「背包為空 → 發放 20,000 金幣」的起始金幣，
 	// 改在建角交易內一次性寫入，避免背包已有裝備後舊邏輯不再觸發。
+	// 數量由 resolveStarterAdenaCount 決定（正式預設 20,000；12/31 測試 profile 1,000,000,000）。
 	if items.Get(world.AdenaItemID) == nil {
 		return nil, fmt.Errorf("starter equipment: adena item %d missing", world.AdenaItemID)
 	}
+	adena := resolveStarterAdenaCount(adenaCount)
+	if adena <= 0 {
+		return nil, fmt.Errorf("starter equipment: invalid adena count %d", adenaCount)
+	}
 	rows = append(rows, persist.NewItemRow{
 		ItemID:     world.AdenaItemID,
-		Count:      starterAdenaCount,
+		Count:      adena,
 		EnchantLvl: 0,
 		Bless:      starterItemBless,
 		Equipped:   false,

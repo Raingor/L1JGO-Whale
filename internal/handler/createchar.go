@@ -194,10 +194,11 @@ func HandleCreateChar(sess *net.Session, r *packet.Reader, deps *Deps) {
 	}
 
 	// One-time starter equipment grant at character creation (flag-gated; never on login).
+	// 金幣數量讀 Config.Character.StarterAdenaCount（正式預設 20,000；12/31 測試 profile 1,000,000,000）。
 	var starterItems []persist.NewItemRow
 	if deps.Config != nil && deps.Config.Character.StarterEquipmentEnabled {
 		var err error
-		starterItems, err = buildStarterEquipmentRows(classType, deps.Items)
+		starterItems, err = buildStarterEquipmentRows(classType, deps.Items, deps.Config.Character.StarterAdenaCount)
 		if err != nil {
 			deps.Log.Error("建立新手裝備", zap.Error(err))
 			sendCharCreateStatus(sess, charCreateWrongAmount)

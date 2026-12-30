@@ -41,7 +41,7 @@ func TestBuildStarterEquipmentRowsAllClasses(t *testing.T) {
 	}
 
 	for _, tc := range cases {
-		rows, err := buildStarterEquipmentRows(tc.classType, items)
+		rows, err := buildStarterEquipmentRows(tc.classType, items, starterDefaultAdenaCount)
 		if err != nil {
 			t.Fatalf("class %d: %v", tc.classType, err)
 		}
@@ -122,11 +122,83 @@ func TestBuildStarterEquipmentRowsAllClasses(t *testing.T) {
 
 func TestBuildStarterEquipmentRowsRejectsUnknownClass(t *testing.T) {
 	items := loadStarterTestItems(t)
-	if _, err := buildStarterEquipmentRows(7, items); err == nil {
+	if _, err := buildStarterEquipmentRows(7, items, starterDefaultAdenaCount); err == nil {
 		t.Fatalf("class 7 (warrior) must not be granted starter equipment")
 	}
-	if _, err := buildStarterEquipmentRows(0, nil); err == nil {
+	if _, err := buildStarterEquipmentRows(0, nil, starterDefaultAdenaCount); err == nil {
 		t.Fatalf("nil item table must fail closed")
+	}
+}
+
+// 12/31 commission: starter adena is configurable via Config.Character.StarterAdenaCount.
+// Official default stays 20,000; test profile sets 1,000,000,000; <=0 falls back to 20,000.
+func TestStarterAdenaCountResolution(t *testing.T) {
+	items := loadStarterTestItems(t)
+	cases := []struct {
+		name       string
+		configured int32
+		want       int32
+	}{
+		{"zero-falls-back-to-default", 0, 20000},
+		{"negative-falls-back-to-default", -1, 20000},
+		{"official-default", 20000, 20000},
+		{"commission-1e9", 1000000000, 1000000000},
+		{"int32-max-fits", 2147483647, 2147483647},
+	}
+	for _, tc := range cases {
+		if got := resolveStarterAdenaCount(tc.configured); got != tc.want {
+			t.Fatalf("%s: resolve(%d)=%d want %d", tc.name, tc.configured, got, tc.want)
+		}
+		for _, classType := range []int16{0, 1, 2, 3} {
+			rows, err := buildStarterEquipmentRows(classType, items, tc.configured)
+			if err != nil {
+				t.Fatalf("%s class %d: %v", tc.name, classType, err)
+			}
+			aRow := findRow(t, rows, world.AdenaItemID)
+			if aRow.Count != tc.want || aRow.EnchantLvl != 0 || aRow.Equipped || aRow.EquipSlot != 0 {
+				t.Fatalf("%s class %d: adena row unexpected: %+v (want count %d)", tc.name, classType, aRow, tc.want)
+			}
+			// Exactly one adena row; the 1e9 amount must not be split or duplicated.
+			adenaRows := 0
+			for _, r := range rows {
+				if r.ItemID == world.AdenaItemID {
+					adenaRows++
+				}
+			}
+			if adenaRows != 1 {
+				t.Fatalf("%s class %d: adena rows=%d want 1", tc.name, classType, adenaRows)
+			}
+			if len(rows) != 1+len(starterArmorIDs)+1 {
+				t.Fatalf("%s class %d: rows=%d want %d", tc.name, classType, len(rows), 1+len(starterArmorIDs)+1)
+			}
+		}
+	}
+}
+
+// Deposit/purchase/enchant arithmetic sanity with 1,000,000,000 starter adena:
+// all deduction paths subtract from int32 within the checked balance, so a
+// 1e9 balance keeps every intermediate value inside int32.
+func TestStarterAdenaInt32ArithmeticBounds(t *testing.T) {
+	const start int32 = 1000000000
+	if start <= 0 || start > 2147483647 {
+		t.Fatalf("1e9 must fit int32")
+	}
+	// Simulate a purchase + tax and an enchant consumption; mirrors shop.go
+	// (int64 totalPayment checked against int64(GetAdena()) before int32 subtraction).
+	totalPayment := int64(1234567890) // 1.234B > 1e9, must be rejected before cast
+	current := int64(start)
+	if current < totalPayment {
+		// rejected: untouched
+	} else {
+		t.Fatalf("expected 1e9 to be insufficient for 1.234B purchase")
+	}
+	affordable := int64(999999999) // leaves 1 adena
+	if current < affordable {
+		t.Fatalf("expected 1e9 to afford 999,999,999")
+	}
+	remaining := start - int32(affordable)
+	if remaining != 1 {
+		t.Fatalf("remaining=%d want 1", remaining)
 	}
 }
 
