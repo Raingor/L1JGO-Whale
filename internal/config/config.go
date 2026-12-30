@@ -95,6 +95,9 @@ type CharacterConfig struct {
 	// StarterEquipmentEnabled 控制新創角色是否一次性發放象牙塔新手裝備（防具+4/武器+6）。
 	// 預設 true；設 false 可緊急關閉，既有角色不受影響。
 	StarterEquipmentEnabled bool `toml:"starter_equipment_enabled"`
+	// StarterAdenaCount 新創角色一次性發放的初始金幣（adena）數量。
+	// 正式預設 20000；僅測試 profile（config/server.commission-20261231.toml）覆寫為 1000000000。
+	StarterAdenaCount int32 `toml:"starter_adena_count"`
 }
 
 // GameplayConfig holds tunable game constants that server admins may want to adjust.
@@ -215,6 +218,7 @@ func defaults() *Config {
 			ClientLanguageCode:      "MS950",
 			ChangeTitleByOneself:    true,
 			StarterEquipmentEnabled: true,
+			StarterAdenaCount:       20000,
 		},
 		Gameplay: GameplayConfig{
 			BoardPostCost:           300,
