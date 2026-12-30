@@ -297,6 +297,8 @@ func TestStarterCreateHandlerIntegration(t *testing.T) {
 			if charCount != 1 || itemCount != 9 || adenaRows != 1 || adenaSum != 1000000000 {
 				t.Fatalf("%s sex=%d: after duplicate attempt chars=%d items=%d adenaRows=%d adenaSum=%d", className[cls], sex, charCount, itemCount, adenaRows, adenaSum)
 			}
+			t.Logf("PASS class=%s(%d) sex=%d name=%s class_id=%d weapon=%d(+6 equipped) armor=7(+4) shield_equipped=%v adena=%d items=%d relogin_adena=%d dup_attempt_items=%d",
+				className[cls], cls, sex, name, dbClassID, weaponByClass[cls], !twoHandByClass[cls], adenaSum, itemCount, player.Inv.GetAdena(), itemCount)
 			createdNames = append(createdNames, name)
 		}
 	}
