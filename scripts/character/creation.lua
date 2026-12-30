@@ -4,9 +4,9 @@
 CLASS_DATA = {
     [0] = { str=13, dex=10, con=10, wis=11, cha=13, intel=10, bonus=8,
             base_hp=14, base_mp=4,  male_gfx=0,    female_gfx=1 },
-    [1] = { str=16, dex=12, con=14, wis=9,  cha=12, intel=8,  bonus=4,
+    [1] = { str=16, dex=12, con=14, wis=9,  cha=8,  intel=8,  bonus=8,
             base_hp=16, base_mp=2,  male_gfx=61,   female_gfx=48 },
-    [2] = { str=11, dex=12, con=12, wis=12, cha=9,  intel=12, bonus=7,
+    [2] = { str=11, dex=12, con=12, wis=12, cha=8,  intel=12, bonus=8,
             base_hp=15, base_mp=6,  male_gfx=138,  female_gfx=37 },
     [3] = { str=8,  dex=7,  con=12, wis=12, cha=8,  intel=12, bonus=16,
             base_hp=12, base_mp=10, male_gfx=734,  female_gfx=1186 },
