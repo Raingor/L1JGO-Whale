@@ -34,8 +34,8 @@ func HandleChat(sess *net.Session, r *packet.Reader, deps *Deps) {
 		return
 	}
 
-	// GM commands: intercept "." prefix in normal chat
-	if chatType == ChatNormal && HandleGMCommand(sess, player, text, deps) {
+	// GM commands: intercept "." prefix in normal chat (GM only: AccessLevel >= 200)
+	if chatType == ChatNormal && player.AccessLevel >= gmMinAccessLevel && HandleGMCommand(sess, player, text, deps) {
 		return
 	}
 

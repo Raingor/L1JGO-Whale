@@ -16,10 +16,17 @@ import (
 	"go.uber.org/zap"
 )
 
+// gmMinAccessLevel 是執行 "." GM 指令所需的最低 AccessLevel（0=一般玩家，≥200=GM）。
+const gmMinAccessLevel = 200
+
 // HandleGMCommand processes a "." prefixed GM command.
 // Returns true if the text was a GM command (consumed), false otherwise.
+// 非 GM 玩家一律返回 false，訊息回落到一般聊天流程（不執行任何 GM 邏輯）。
 func HandleGMCommand(sess *net.Session, player *world.PlayerInfo, text string, deps *Deps) bool {
 	if !strings.HasPrefix(text, ".") {
+		return false
+	}
+	if player == nil || player.AccessLevel < gmMinAccessLevel {
 		return false
 	}
 
